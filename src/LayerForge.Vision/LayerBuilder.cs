@@ -1,4 +1,5 @@
 using LayerForge.Core;
+using OpenCvSharp;
 
 namespace LayerForge.Vision;
 
@@ -49,10 +50,13 @@ public static class LayerBuilder
             var visible = cuts[i].Alpha.Without(front[i + 1]);
             if (visible.IsEmpty) continue;
 
-            // What the layers in front cover up. Only areas closed in by the object are sure to belong to it.
+            // What the layers in front cover up.
             var covered = front[i + 1].Hard(0);
             var solid = visible.Hard();
-            var hidden = solid.Or(covered.And(Surrounded(solid, covered))).FillHoles().And(covered);
+            var (behind, seams) = Behind(solid, covered);
+            visible = visible.Or(seams);
+            solid = solid.Or(seams);
+            var hidden = solid.Or(covered.And(behind)).FillHoles().And(covered);
             var source = image;
             var alpha = visible;
             if (!hidden.IsEmpty)
@@ -66,6 +70,41 @@ public static class LayerBuilder
             if (Trim(cut) is var (img, x, y)) layers.Add(new CutLayer(cuts[i].Name, img, x, y));
         }
         return new Split(background, layers);
+    }
+
+    /// <summary>
+    /// Where the object most likely goes on behind others, and the thin seams between it and them that were found to
+    /// belong to neither.
+    /// </summary>
+    static (Mask Shape, Mask Seams) Behind(Mask solid, Mask covered)
+    {
+        // A ball, a plate or a box behind something: if all that can be seen fits one simple outline, that is its shape.
+        var open = covered.FillHoles().Dilate(1);
+        foreach (var shape in new[] { Round(solid, open), solid.Hulls(joined: true) })
+        {
+            if (shape is null) continue;
+            var slack = shape.Count() * 0.02;
+            if (shape.Without(solid).Without(open).Count() < slack && solid.Without(shape).Count() < slack)
+                return (shape, shape.Erode(3).And(covered.Dilate(4)).Without(covered).Without(solid));
+        }
+        return (Surrounded(solid, covered), new Mask(solid.Width, solid.Height)); // else only areas closed in by the object are sure to belong to it
+    }
+
+    /// <summary>The ellipse through the free part of the outline, if enough of it can be seen.</summary>
+    static Mask? Round(Mask solid, Mask covered)
+    {
+        using var m = solid.Hard().ToMat();
+        Cv2.FindContours(m, out Point[][] outlines, out _, RetrievalModes.External, ContourApproximationModes.ApproxNone);
+        var near = covered.Dilate(2);
+        var free = outlines.SelectMany(o => o).Where(p => near[p.X, p.Y] == 0
+            && p.X > 1 && p.Y > 1 && p.X < solid.Width - 2 && p.Y < solid.Height - 2).ToArray();
+        if (free.Length < 20) return null;
+        var e = Cv2.FitEllipse(free);
+        if (!(e.Size.Width > 4 && e.Size.Height > 4 && e.Size.Width < 4 * solid.Width && e.Size.Height < 4 * solid.Height)) return null;
+        if (free.Length < 0.35 * Math.PI * (e.Size.Width + e.Size.Height) / 2) return null;
+        using var filled = new Mat(solid.Height, solid.Width, MatType.CV_8UC1, Scalar.All(0));
+        Cv2.Ellipse(filled, e, Scalar.All(255), -1);
+        return Mask.FromMat(filled);
     }
 
     /// <summary>Covered pixels with parts of the object on at least three of their four sides.</summary>

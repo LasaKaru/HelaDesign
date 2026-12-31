@@ -162,12 +162,13 @@ public sealed class Mask
         return c;
     }
 
-    /// <summary>Each separate blob with its dents filled, like a rubber band around it.</summary>
-    public Mask Hulls()
+    /// <summary>The blobs with their dents filled, like a rubber band around each one, or around all of them together.</summary>
+    public Mask Hulls(bool joined = false)
     {
         using var m = Hard().ToMat();
         Cv2.FindContours(m, out Point[][] outlines, out _, RetrievalModes.External, ContourApproximationModes.ApproxSimple);
         using var filled = new Mat(Height, Width, MatType.CV_8UC1, Scalar.All(0));
+        if (joined && outlines.Length > 0) outlines = [[.. outlines.SelectMany(o => o)]];
         foreach (var o in outlines) Cv2.FillConvexPoly(filled, Cv2.ConvexHull(o), Scalar.All(255));
         return FromMat(filled);
     }

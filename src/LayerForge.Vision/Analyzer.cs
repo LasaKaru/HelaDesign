@@ -154,7 +154,11 @@ public sealed class Analyzer(IAiEngine? ai = null) : IDisposable
         List<FoundObject>? found = null;
         if (words.Count > 0 && ai.Can(AiFeature.SegmentText))
         {
-            try { found = Distinct(await ai!.SegmentTextAsync(image, words, ct)); }
+            try
+            {
+                var raw = await ai!.SegmentTextAsync(image, words, ct);
+                found = await Task.Run(() => Distinct([.. raw.Select(o => o with { Mask = MaskTidy.Clean(image, o.Mask) })]), ct);
+            }
             catch (Exception e) when (e is not OperationCanceledException)
             {
                 warnings.Add($"The AI could not search for objects, so the built-in method was used. ({e.Message})");

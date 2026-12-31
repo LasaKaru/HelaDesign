@@ -113,7 +113,7 @@ static class Exporter
             case ".lforge": p.Save(path); break;
             case ".psd":
                 await PsdExporter.ExportAsync(p.Scene, p.Assets, path);
-                Console.WriteLine(PsdExporter.UpdateTip);
+                if (SceneOps.All(p.Scene).Any(n => n.Type == NodeType.Text)) Console.WriteLine(PsdExporter.UpdateTip);
                 break;
             case ".ai" when OperatingSystem.IsWindows(): IllustratorExporter.Export(p.Scene, p.Assets, path); break;
             case ".svg": SvgExporter.Export(p.Scene, p.Assets, path); break;

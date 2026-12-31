@@ -18,9 +18,16 @@ def stop_with_parent() -> None:
     os._exit(0)
 
 
+class Server(uvicorn.Server):
+    async def startup(self, sockets: list[socket.socket] | None = None) -> None:
+        await super().startup(sockets)
+        # Only now does the port answer. The app sends its first request as soon as it reads this line.
+        if self.started:
+            print(f"PORT {sockets[0].getsockname()[1]}", flush=True)
+
+
 if __name__ == "__main__":
     sock = socket.socket()
     sock.bind(("127.0.0.1", 0))
     threading.Thread(target=stop_with_parent, daemon=True).start()
-    print(f"PORT {sock.getsockname()[1]}", flush=True)
-    uvicorn.Server(uvicorn.Config("worker:app", log_level="warning")).run(sockets=[sock])
+    Server(uvicorn.Config("worker:app", log_level="warning")).run(sockets=[sock])

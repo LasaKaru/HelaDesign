@@ -19,7 +19,7 @@ LayerForge copies the visible pixels of each object from your picture. Only the 
 | Tool | Key | Use |
 |---|---|---|
 | Move | V | Click a layer, drag it, use the handles to scale and rotate |
-| Select | S | Click an object, or draw a box around it, then **Make layer**. Shift+click adds more, Alt+click removes. |
+| Select | S | Click an object, or draw a box around it, then **Make layer**. Shift+click adds more, Alt+click removes. With the AI models, one click takes the whole object; draw a box to get only a part. |
 | Text | T | Draw a box around text that was missed, or where new text should go |
 | Erase | E | Paint parts of a picture layer away |
 | Repair | R | Paint over a blemish. It is filled from its surroundings. |

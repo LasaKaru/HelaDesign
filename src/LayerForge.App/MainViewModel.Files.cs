@@ -139,7 +139,7 @@ public sealed partial class MainViewModel
             Status = $"Exported {Path.GetFileName(path)}.";
             saved = true;
         });
-        if (saved && type == "psd") Dialog.Info("PSD exported", PsdExporter.UpdateTip);
+        if (saved && type == "psd" && SceneOps.All(scene).Any(n => n.Type == NodeType.Text)) Dialog.Info("PSD exported", PsdExporter.UpdateTip);
     }
 
     /// <summary>Illustrator's automation wants a single-threaded apartment.</summary>

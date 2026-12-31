@@ -140,6 +140,53 @@ public class ToolTests
         Assert.Equal("bg", tools.PictureUnder(s, new SKPoint(20, 10), Mask.FromStroke(200, 100, [new SKPoint(20, 10)], 10))!.Id);
     }
 
+    [Theory]
+    [InlineData(0xFF7B4A1Eu, true)] // coffee in a cup belongs to the cup
+    [InlineData(0xFF008080u, false)] // through a wreath the background shows
+    public void Tidying_a_mask_closes_only_holes_of_the_object_itself(uint middle, bool closed)
+    {
+        var picture = Samples.Draw(300, 300, c =>
+        {
+            c.Clear(SKColors.Teal);
+            using var ring = Samples.Fill(0xFFF4EEE2);
+            using var inside = Samples.Fill(middle);
+            c.DrawCircle(150, 150, 80, ring);
+            c.DrawCircle(150, 150, 50, inside);
+        });
+        var rough = new Mask(300, 300);
+        for (var y = 0; y < 300; y++)
+        for (var x = 0; x < 300; x++)
+        {
+            var r = Math.Sqrt((x - 150) * (x - 150) + (y - 150) * (y - 150));
+            if (r is > 50 and < 80 || (r is >= 80 and < 83 && y % 2 == 0)) rough[x, y] = 255; // with a frayed outline
+        }
+        rough[5, 5] = 255; // and a speck
+        var tidy = MaskTidy.Clean(picture, rough);
+        Assert.Equal(closed ? 255 : 0, tidy[150, 150]);
+        Assert.Equal(0, tidy[5, 5]);
+        Assert.Single(tidy.Components());
+        Assert.InRange(tidy.Count(), (closed ? 6400 : 3900) * Math.PI * 0.95, (closed ? 6400 : 3900) * Math.PI * 1.1);
+    }
+
+    [Fact]
+    public async Task A_plate_behind_a_cup_is_completed_round()
+    {
+        var picture = Samples.Draw(300, 300, c =>
+        {
+            c.Clear(SKColors.Teal);
+            using var plate = Samples.Fill(0xFFB03A2E);
+            using var cup = Samples.Fill(0xFFF4EEE2);
+            c.DrawCircle(150, 170, 90, plate);
+            c.DrawCircle(170, 90, 60, cup);
+        });
+        Mask Disc(int cx, int cy, int r) => new Mask(300, 300, [.. Enumerable.Range(0, 90000).Select(i =>
+            Math.Pow(i % 300 - cx + 0.5, 2) + Math.Pow(i / 300 - cy + 0.5, 2) < r * r ? (byte)255 : (byte)0)]);
+        var split = await LayerBuilder.SplitAsync(picture, [new Cut("Plate", Disc(150, 170, 90).Without(Disc(170, 90, 60))), new Cut("Cup", Disc(170, 90, 60))], new Repairer(null));
+        var plate = split.Layers[0];
+        var area = Enumerable.Range(0, plate.Image.Width * plate.Image.Height).Count(i => plate.Image.Data[i * 4 + 3] > 127);
+        Assert.InRange(area, 90 * 90 * Math.PI * 0.97, 90 * 90 * Math.PI * 1.03);
+    }
+
     [Fact]
     public async Task Text_box_on_an_empty_area_adds_new_text()
     {

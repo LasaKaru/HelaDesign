@@ -174,7 +174,7 @@ def _dino_words(image: Image.Image, words: list[str], threshold: float) -> list[
     boxes = _drop_repeats(boxes)
     if not boxes:
         return []
-    masks = _sam2(image, boxes=[b for _, _, b in boxes])
+    masks, _ = _sam2(image, boxes=[b for _, _, b in boxes])
     return [(w, s, m) for (w, s, _), m in zip(boxes, masks, strict=True) if m.any()]
 
 
@@ -199,11 +199,37 @@ def _drop_repeats(boxes: list[tuple[str, float, list[float]]], limit: float = 0.
 def segment_click(image: Image.Image, include: list[list[float]], exclude: list[list[float]], box: list[float] | None) -> np.ndarray:
     points = include + exclude
     labels = [1] * len(include) + [0] * len(exclude)
-    return _sam2(image, points=points, labels=labels, boxes=[box] if box else None)[0]
+    if box or len(points) > 1:
+        return _sam2(image, points=points, labels=labels, boxes=[box] if box else None)[0][0]
+
+    # One click can mean a part or the whole, so SAM gives three answers, from small to large. It is often surest about
+    # the part: one petal of a flower. A layer should hold the whole object, so the largest answer is looked at again,
+    # now with a box around it, which gives a clean outline.
+    answers, scores = _sam2(image, points=points, labels=labels)
+    whole = _extent(answers[2])
+    if whole:
+        found, sure = _sam2(image, points=points, labels=labels, boxes=[whole])
+        x, y = (min(max(int(v), 0), n - 1) for v, n in zip(points[0], image.size))
+        if found[0][y, x] and sure[0] > 0.7:
+            return found[0]
+    return answers[int(scores.argmax())]
+
+
+def _extent(mask: np.ndarray) -> list[float] | None:
+    """A box around nearly all of a mask. Stray specks far away do not count."""
+    ys, xs = np.nonzero(mask)
+    if len(xs) == 0:
+        return None
+    x0, x1 = np.percentile(xs, (0.5, 99.5))
+    y0, y1 = np.percentile(ys, (0.5, 99.5))
+    dx, dy = (x1 - x0) * 0.03 + 1, (y1 - y0) * 0.03 + 1
+    h, w = mask.shape
+    return [float(max(0, x0 - dx)), float(max(0, y0 - dy)), float(min(w - 1, x1 + dx)), float(min(h - 1, y1 + dy))]
 
 
 def _sam2(image: Image.Image, points: list[list[float]] | None = None, labels: list[int] | None = None,
-          boxes: list[list[float]] | None = None) -> list[np.ndarray]:
+          boxes: list[list[float]] | None = None) -> tuple[np.ndarray, np.ndarray]:
+    """Masks and how sure SAM is of each: one per box, or three (part, group, whole) for a single point alone."""
     import torch
 
     def load(path: str) -> object:
@@ -212,9 +238,8 @@ def _sam2(image: Image.Image, points: list[list[float]] | None = None, labels: l
         return Sam2Processor.from_pretrained(path), Sam2Model.from_pretrained(path).to(device()).eval()
 
     processor, model = STORE.get("sam2", load)
-    # Nesting: picture, object, then points. A single click can mean a part or the whole, so SAM returns three
-    # answers for it and the surest one is used. A box or several points leave no doubt.
     several = not boxes and points is not None and len(points) == 1
+    # Nesting: picture, object, then points.
     inputs = processor(images=image, return_tensors="pt",
                        input_points=[[points]] if points else None,
                        input_labels=[[labels]] if points else None,
@@ -222,8 +247,7 @@ def _sam2(image: Image.Image, points: list[list[float]] | None = None, labels: l
     with torch.inference_mode():
         out = model(**inputs, multimask_output=several)
     masks = processor.post_process_masks(out.pred_masks.cpu(), inputs["original_sizes"].cpu())[0]  # object, answer, h, w
-    best = out.iou_scores.cpu()[0].argmax(dim=-1)
-    return [masks[i, best[i]].numpy() > 0 for i in range(masks.shape[0])]
+    return masks.flatten(0, 1).numpy() > 0, out.iou_scores.cpu()[0].flatten().numpy()
 
 
 # ---- Soft edges ----

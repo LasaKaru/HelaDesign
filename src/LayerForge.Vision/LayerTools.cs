@@ -63,7 +63,7 @@ public sealed class LayerTools(AssetStore assets, IAiEngine? ai = null)
         if ((PictureAt(s, at) ?? SceneOps.ByRole(s, NodeRole.Background)) is not { Type: NodeType.Raster } layer) return null;
         var view = await Task.Run(() => OnCanvas(s, layer), ct);
         var mask = ai.Can(AiFeature.SegmentClick)
-            ? await ai!.SegmentClickAsync(view, sel, ct)
+            ? MaskTidy.Clean(view, await ai!.SegmentClickAsync(view, sel, ct))
             : await Task.Run(() => ClickSegmenter.Segment(view, sel), ct);
         var solid = view.AlphaMask().Hard(20);
         mask = mask.And(solid);

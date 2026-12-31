@@ -58,8 +58,9 @@ def test_sam2_click(folders, include, exclude, box):
 
 def test_sam2_gives_one_mask_per_box(folders):
     tiny_sam2(folders / "sam2")
-    masks = models._sam2(IMAGE, boxes=[[0, 0, 20, 20], [10, 10, 60, 60], [5, 5, 90, 80]])
+    masks, scores = models._sam2(IMAGE, boxes=[[0, 0, 20, 20], [10, 10, 60, 60], [5, 5, 90, 80]])
     assert [m.shape for m in masks] == [(90, 140)] * 3
+    assert len(scores) == 3
 
 
 def bert_tokenizer(path):
@@ -68,6 +69,24 @@ def bert_tokenizer(path):
     path.mkdir(parents=True, exist_ok=True)
     (path / "vocab.txt").write_text("\n".join(["[PAD]", "[UNK]", "[CLS]", "[SEP]", "[MASK]", ".", "?", "gift", "box", "star"]))
     return BertTokenizerFast(vocab=str(path / "vocab.txt")) if transformers.__version__ >= "5" else BertTokenizerFast(str(path / "vocab.txt"))
+
+
+def test_a_click_takes_the_whole_object_not_the_part_sam_is_surest_about(monkeypatch):
+    part, whole = np.zeros((90, 100), bool), np.zeros((90, 100), bool)
+    part[40:50, 40:50] = True
+    whole[20:70, 20:80] = True
+    whole[88, 99] = True  # a stray speck must not stretch the box
+    calls = []
+
+    def sam(image, points=None, labels=None, boxes=None):
+        calls.append(boxes)
+        return (np.stack([whole]), np.array([0.95])) if boxes else (np.stack([part, part, whole]), np.array([0.9, 0.5, 0.05]))
+
+    monkeypatch.setattr(models, "_sam2", sam)
+    assert models.segment_click(IMAGE.resize((100, 90)), [[45, 45]], [], None).sum() == whole.sum()
+    assert calls[1][0][2] < 85 and calls[1][0][3] < 75
+    monkeypatch.setattr(models, "_sam2", lambda *a, boxes=None, **k: (np.stack([whole]), np.array([0.3])) if boxes else sam(None))
+    assert models.segment_click(IMAGE.resize((100, 90)), [[45, 45]], [], None).sum() == part.sum()  # unsure, so the sure part
 
 
 def test_grounding_dino_then_sam2(folders, monkeypatch):

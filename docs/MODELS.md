@@ -11,6 +11,8 @@ LayerForge works without these models. They help with photos and busy background
 | [SAM 3](https://huggingface.co/facebook/sam3) (optional) | Finds objects by words more reliably | 3.5 GB | SAM License. It has its own terms, so read them before you sell anything made with it. |
 | [Qwen-Image-Layered](https://huggingface.co/Qwen/Qwen-Image-Layered) (optional) | Pro mode: completes hidden parts | 58 GB | Apache 2.0 |
 
+They work without a graphics card, but slowly: splitting a 600 x 400 photo into three objects took a bit over a minute on four processor cores. Qwen-Image-Layered needs a large graphics card.
+
 The sizes are approximate. Check each licence on the model's page before a commercial release; terms can change.
 
 ## Installing
