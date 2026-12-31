@@ -24,10 +24,12 @@ function Run($file) {
 }
 
 Need npm 'Install Node.js 22 or newer from https://nodejs.org.'
+# On Windows, plain npm is a PowerShell script that loses its arguments when a function calls it.
+$npm = if ([Environment]::OSVersion.Platform -eq 'Win32NT') { 'npm.cmd' } else { 'npm' }
 Push-Location (Join-Path $root 'psd-writer')
 try {
-    Run npm ci --no-fund --no-audit
-    Run npm run build
+    Run $npm ci --no-fund --no-audit
+    Run $npm run build
 } finally { Pop-Location }
 
 if ($Ai) {
