@@ -100,7 +100,7 @@ public sealed record Node(string Id, string Name, string Type)
     public double Rotation { get; init; }      // "raster" only, degrees clockwise
     public string? SvgPath { get; init; }      // "vector" only, in canvas coordinates
     public string? Fill { get; init; }         // "vector" only, e.g. "#8E1B42"
-    public TextInfo? Text { get; init; }
+    public TextInfo? Text { get; init; }       // "text"; on hidden original lettering, what it says
     public List<Node>? Children { get; init; }
 
     [JsonIgnore] public bool IsGroup => Type == NodeType.Group;

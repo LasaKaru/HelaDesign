@@ -92,6 +92,13 @@ public sealed partial class MainViewModel
     public Task PickAsync(Selection points) => RunAsync("Finding the object", "The object could not be selected", async ct =>
     {
         var found = await Tools.SelectAsync(Session!.Scene, points, ct);
+        if (found is var (whole, all) && whole.Role != NodeRole.Background && await Task.Run(() => Tools.IsWholeLayer(Session.Scene, whole, all), ct))
+        {
+            Pending = null;
+            Select(whole.Id);
+            Status = $"\"{whole.Name}\" is already on its own layer. Use the Move tool, or draw a box around the part you want.";
+            return;
+        }
         Pending = found is var (layer, mask) ? new PendingObject(layer.Id, mask, points) : null;
         Status = Pending is null
             ? "Nothing was found there. Draw a box around the object instead."
@@ -158,7 +165,7 @@ public sealed partial class MainViewModel
             return;
         }
         if (Dialogs.FontWindow.Ask(original, choices) is { } match)
-            Edit("Change font", node.Id, n => n with { Text = match.Text with { Confidence = n.Text!.Confidence } });
+            Edit("Change font", node.Id, n => n with { Text = LayerTools.UseFont(n.Text!, match) });
     }
     bool CanSuggestFonts => Free && Selected is [{ Type: NodeType.Text, Locked: false }];
 

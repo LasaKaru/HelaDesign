@@ -45,6 +45,47 @@ public class ToolTests
         var fonts = tools.SuggestFonts(r.Scene, text);
         Assert.Equal(5, fonts.Count);
         Assert.Equal(Samples.Bold.PostScriptName, fonts[0].PostScriptName);
+        Assert.Equal(text.Text!.Content, LayerTools.UseFont(text.Text, fonts[0]).Content);
+
+        // After the text was changed, the suggestions still go by what the lettering says.
+        var changed = text with { Text = text.Text with { Content = "Joyful", BaselineX = text.Text.BaselineX + 7 } };
+        var again = tools.SuggestFonts(SceneOps.Update(r.Scene, text.Id, _ => changed), changed);
+        Assert.Equal(Samples.Bold.PostScriptName, again[0].PostScriptName);
+        Assert.Equal(fonts[0].Score, again[0].Score, 3);
+        var used = LayerTools.UseFont(changed.Text!, again[0]);
+        Assert.Equal(("Joyful", changed.Text!.BaselineX), (used.Content, used.BaselineX));
+    }
+
+    [Fact]
+    public async Task A_click_inside_an_object_layer_picks_the_part_and_fills_what_it_covered()
+    {
+        // A yellow ball with a green one in front, already cut out together.
+        var (p, tools) = Open(Samples.Draw(300, 200, c =>
+        {
+            c.Clear(SKColors.Transparent);
+            using var yellow = Samples.Fill(0xFFE8B83A);
+            using var green = Samples.Fill(0xFF2E7D4F);
+            c.DrawCircle(110, 100, 70, yellow);
+            c.DrawCircle(190, 120, 50, green);
+        }));
+        using var _ = p;
+        p.Scene = p.Scene with { Layers = [p.Scene.Layers[0] with { Role = NodeRole.Object }] };
+        var (layer, mask) = (await tools.SelectAsync(p.Scene, Selection.At(200, 130)))!.Value;
+        Assert.False(tools.IsWholeLayer(p.Scene, layer, mask));
+        Assert.Equal((255, 0), (mask[190, 120], mask[80, 100]));
+
+        var r = await tools.ExtractAsync(p.Scene, layer.Id, mask);
+        Assert.Equal(2, r.Scene.Layers.Count);
+        var left = SceneRenderer.Render(SceneOps.Remove(r.Scene, r.Select!), p.Assets);
+        Assert.InRange(left.Data[left.Offset(160, 105)], 220, 240); // the ball behind goes on under the green one
+        Assert.Equal(0, left.Data[left.Offset(220, 130) + 3]); // but nothing is made up where the green one hung free
+        PipelineTests.Save("part_left", left);
+        var green = p.Assets.Pixels(SceneOps.Find(r.Scene, r.Select)!.Image!);
+        for (var i = 0; i < green.Data.Length; i += 4)
+            Assert.False(green.Data[i + 3] > 60 && green.Data[i] > 120, "yellow fringe on the green ball");
+        // Together they still give the old picture.
+        Assert.InRange(ImageCompare.MeanDifference(SceneRenderer.Render(r.Scene, p.Assets), SceneRenderer.Render(p.Scene, p.Assets)), 0, 0.3);
+        Assert.True(tools.IsWholeLayer(p.Scene, layer, new Mask(300, 200).Invert()));
     }
 
     [Fact]

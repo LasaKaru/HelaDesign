@@ -162,6 +162,16 @@ public sealed class Mask
         return c;
     }
 
+    /// <summary>Each separate blob with its dents filled, like a rubber band around it.</summary>
+    public Mask Hulls()
+    {
+        using var m = Hard().ToMat();
+        Cv2.FindContours(m, out Point[][] outlines, out _, RetrievalModes.External, ContourApproximationModes.ApproxSimple);
+        using var filled = new Mat(Height, Width, MatType.CV_8UC1, Scalar.All(0));
+        foreach (var o in outlines) Cv2.FillConvexPoly(filled, Cv2.ConvexHull(o), Scalar.All(255));
+        return FromMat(filled);
+    }
+
     public static Mask FromPolygon(int w, int h, IEnumerable<SKPoint> points)
     {
         using var m = new Mat(h, w, MatType.CV_8UC1, Scalar.All(0));

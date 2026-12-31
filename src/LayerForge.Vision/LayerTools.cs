@@ -41,6 +41,10 @@ public sealed class LayerTools(AssetStore assets, IAiEngine? ai = null)
 
     // ---- Objects ----
 
+    /// <summary>True if a selection is all there is on the layer, so lifting it off would change nothing.</summary>
+    public bool IsWholeLayer(Scene s, Node layer, Mask mask) => IsWhole(mask, OnCanvas(s, layer).AlphaMask().Hard(20));
+    static bool IsWhole(Mask mask, Mask solid) => mask.Count() >= solid.Count() * 0.97;
+
     /// <summary>The shape the user pointed at, taken from the picture layer below the pointer.</summary>
     public async Task<(Node Layer, Mask Mask)?> SelectAsync(Scene s, Selection sel, CancellationToken ct = default)
     {
@@ -50,7 +54,13 @@ public sealed class LayerTools(AssetStore assets, IAiEngine? ai = null)
         var mask = ai.Can(AiFeature.SegmentClick)
             ? await ai!.SegmentClickAsync(view, sel, ct)
             : await Task.Run(() => ClickSegmenter.Segment(view, sel), ct);
-        mask = mask.And(view.AlphaMask().Hard(20));
+        var solid = view.AlphaMask().Hard(20);
+        mask = mask.And(solid);
+        if (sel.Box is null && layer.Role != NodeRole.Background && IsWhole(mask, solid))
+        {
+            var part = await Task.Run(() => ClickSegmenter.SameColour(view, sel).And(solid), ct);
+            if (part.Count() >= 12) mask = part;
+        }
         return mask.IsEmpty ? null : (layer, mask);
     }
 
@@ -75,6 +85,14 @@ public sealed class LayerTools(AssetStore assets, IAiEngine? ai = null)
         {
             var below = repaired.Clone();
             for (var i = 3; i < below.Data.Length; i += 4) below.Data[i] = 255;
+            if (layer.Role != NodeRole.Background && view.HasTransparency())
+            {
+                // What is left of the layer goes on behind the lifted part, but only as far as its own shape suggests.
+                var rest = solid.Hard().Without(hole);
+                var behind = LayerBuilder.Surrounded(rest, hole).Or(rest.Hulls());
+                for (var i = 0; i < hole.Data.Length; i++)
+                    if (hole.Data[i] != 0 && behind.Data[i] == 0) repaired.Data[i * 4 + 3] = 0;
+            }
             if (LayerBuilder.Trim(EdgeRefiner.CutOut(view, soft.And(solid), below)) is not var (img, x, y)) return (s, null);
             var node = new Node(Node.NewId(), name, NodeType.Raster) { X = x, Y = y, Image = assets.Add(img, name) };
             return (Replace(s, layer, repaired), (Node?)node);
@@ -101,13 +119,13 @@ public sealed class LayerTools(AssetStore assets, IAiEngine? ai = null)
                 var (scene, cut) = await LiftAsync(s, layer, view, ink.Alpha, $"{text} (original)", ct);
                 if (cut is not null)
                 {
-                    scene = AddBackup(scene, cut with { Role = NodeRole.Lettering, Visible = ink.Flat ? cut.Visible : true }, ink.Flat, layer.Id);
+                    scene = AddBackup(scene, cut with { Role = NodeRole.Lettering, Text = live.Text, Visible = ink.Flat ? cut.Visible : true }, ink.Flat, layer.Id);
                     return new ToolResult(SceneOps.InsertAbove(scene, ink.Flat ? TopLevel(scene, layer.Id) : cut.Id, live with { Visible = ink.Flat }),
                         ink.Flat ? live.Id : cut.Id);
                 }
             }
         }
-        var node = NewText(text, box);
+        var node = NewText(text, box, await Task.Run(() => IsDark(s, box), ct));
         return new ToolResult(InsertOnTop(s, node), node.Id);
     }
 
@@ -127,24 +145,45 @@ public sealed class LayerTools(AssetStore assets, IAiEngine? ai = null)
     public static Scene InsertOnTop(Scene s, Node n) =>
         s.Layers.FindIndex(l => l.Role == NodeRole.Original) is var i and >= 0 ? SceneOps.Insert(s, n, null, i) : SceneOps.Insert(s, n);
 
-    static Node NewText(string text, SKRectI box)
+    /// <summary>New text must be readable on what is there.</summary>
+    bool IsDark(Scene s, SKRectI box)
+    {
+        if (box.Width < 1 || box.Height < 1) return false;
+        var img = SceneRenderer.Render(s, assets, SKColors.White).Crop(box.Left, box.Top, box.Width, box.Height);
+        double light = 0;
+        for (var i = 0; i < img.Data.Length; i += 4) light += img.Data[i] * 0.299 + img.Data[i + 1] * 0.587 + img.Data[i + 2] * 0.114;
+        return light / (img.Data.Length / 4) < 128;
+    }
+
+    static Node NewText(string text, SKRectI box, bool onDark)
     {
         var family = new[] { "Segoe UI", "Arial", "DejaVu Sans" }.FirstOrDefault(FontCatalog.IsInstalled) ?? FontCatalog.Families[0];
         var face = FontCatalog.Regular(FontCatalog.Styles(family))!;
         var lines = TextLayout.Lines(text).Length;
         var size = Math.Max(8, Math.Round(box.Height / (lines * 1.2)));
         return new Node(Node.NewId(), text.ReplaceLineEndings(" "), NodeType.Text)
-        { X = box.Left, Y = box.Top, Text = new TextInfo(text, family, face.PostScriptName, size, [0, 0, 0], box.Left, box.Top + size * 0.95) };
+        { X = box.Left, Y = box.Top, Text = new TextInfo(text, family, face.PostScriptName, size, onDark ? [255, 255, 255] : [0, 0, 0], box.Left, box.Top + size * 0.95) };
     }
 
-    /// <summary>Fonts that fit a text layer, judged by its hidden backup lettering. Empty if there is no backup.</summary>
+    /// <summary>
+    /// Fonts that fit a text layer, judged by its hidden backup lettering. Empty if there is no backup. The matches
+    /// carry the wording of the lettering; <see cref="UseFont"/> puts one on the layer.
+    /// </summary>
     public List<FontMatch> SuggestFonts(Scene s, Node textNode, int top = 5, CancellationToken ct = default)
     {
         var t = textNode.Text!;
         if (BackupOf(s, textNode) is not { } backup) return [];
         var ink = OnCanvas(s, backup).AlphaMask();
-        return FontMatcher.Match(t.Content, ink, t.Rotation, new SKColor((byte)t.Color[0], (byte)t.Color[1], (byte)t.Color[2]), top, ct: ct);
+        // The layer may say something new by now, or correct a reading mistake. The wording that fits better is what the lettering says.
+        return new[] { t.Content, backup.Text?.Content ?? t.Content }.Distinct()
+            .Select(text => FontMatcher.Match(text, ink, backup.Text?.Rotation ?? t.Rotation, new SKColor((byte)t.Color[0], (byte)t.Color[1], (byte)t.Color[2]), top, ct: ct))
+            .Where(m => m.Count > 0).OrderByDescending(m => m[0].Score).FirstOrDefault() ?? [];
     }
+
+    /// <summary>Same wording: the text goes exactly over the lettering. New wording: it keeps its place and takes the font's settings.</summary>
+    public static TextInfo UseFont(TextInfo t, FontMatch m) => m.Text.Content == t.Content
+        ? m.Text with { Confidence = t.Confidence }
+        : t with { FontFamily = m.Family, FontPostScriptName = m.PostScriptName, SizePx = m.Text.SizePx, Tracking = m.Text.Tracking };
 
     /// <summary>The cut-out lettering a text layer was made from: the one that covers the same place best.</summary>
     public Node? BackupOf(Scene s, Node textNode)

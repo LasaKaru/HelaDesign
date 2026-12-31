@@ -5,9 +5,9 @@ using LayerForge.WorkerClient;
 const string usage = """
     LayerForge command line
 
-      layerforge analyse <picture> <output>... [options]
-      layerforge export <project.lforge> <output>...
-      layerforge compare <picture A> <picture B>
+      lforge analyse <picture> <output>... [options]
+      lforge export <project.lforge> <output>...
+      lforge compare <picture A> <picture B>
 
     Outputs can be .lforge, .psd, .ai, .svg, .png or .jpg.
 

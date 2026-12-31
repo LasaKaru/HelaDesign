@@ -29,6 +29,8 @@ public sealed partial class MainViewModel
             {
                 Session = await Task.Run(() => EditorSession.Open(path), ct);
                 Notices.Clear();
+                var missing = SceneOps.All(Session.Scene).Where(n => n.Type == NodeType.Text && !FontCatalog.IsInstalled(n.Text!.FontFamily)).Select(n => n.Text!.FontFamily).Distinct().ToList();
+                if (missing.Count > 0) Notices.Add($"This project uses fonts that are not installed on this PC, so others are shown instead: {string.Join(", ", missing)}.");
                 Status = Counts();
                 return;
             }
@@ -59,7 +61,7 @@ public sealed partial class MainViewModel
         var all = SceneOps.All(Session!.Scene).ToList();
         var texts = all.Count(n => n is { Type: NodeType.Text, Visible: true });
         var objects = all.Count(n => n.Role == NodeRole.Object);
-        return new AnalysisResult(Session.Project, [], texts, objects, all.Count(n => n.Text?.NeedsCheck == true), 0).Summary;
+        return new AnalysisResult(Session.Project, [], texts, objects, all.Count(n => n.Type == NodeType.Text && n.Text!.NeedsCheck), 0).Summary;
     }
 
     [RelayCommand(CanExecute = nameof(Free))] Task Save() => SaveToAsync(Session!.FilePath);

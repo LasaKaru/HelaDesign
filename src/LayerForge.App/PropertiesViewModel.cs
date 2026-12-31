@@ -12,7 +12,7 @@ namespace LayerForge.App;
 public sealed class PropertiesViewModel(MainViewModel owner) : ObservableObject
 {
     Node? Node => owner.Selected is [var n] ? n : null;
-    TextInfo? T => Node?.Text;
+    TextInfo? T => Node is { Type: NodeType.Text } n ? n.Text : null;
 
     public void Refresh() => OnPropertyChanged(string.Empty);
 

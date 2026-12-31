@@ -183,7 +183,17 @@ public sealed class Analyzer(IAiEngine? ai = null) : IDisposable
 
     internal static async Task<Mask> SoftEdgeAsync(RgbaImage image, Mask mask, IAiEngine? ai, CancellationToken ct)
     {
-        if (image.HasTransparency()) return mask.Dilate(1).And(image.AlphaMask()); // the picture already has soft edges
+        if (image.HasTransparency())
+        {
+            // The outline already has soft edges. Only where the object touches something else must a new edge be made.
+            var alpha = image.AlphaMask();
+            var outline = mask.Dilate(2).And(alpha);
+            var others = alpha.Hard(20).Without(mask.Hard().Dilate(2));
+            if (others.IsEmpty) return outline;
+            var touching = others.Dilate(4);
+            var soft = await Task.Run(() => EdgeRefiner.Soften(image, mask), ct);
+            return outline.Without(touching).Or(soft.And(touching)).And(alpha);
+        }
         if (ai.Can(AiFeature.Refine))
         {
             try { return await ai!.RefineAsync(image, mask, ct); }
@@ -316,7 +326,7 @@ public sealed class Analyzer(IAiEngine? ai = null) : IDisposable
             if (ink.Flat && text is not null)
             {
                 live.Insert(0, text);
-                backup.Insert(0, node with { Role = NodeRole.Lettering, Name = $"{l.Name} (original)" });
+                backup.Insert(0, node with { Role = NodeRole.Lettering, Text = text.Text! with { Confidence = 1 }, Name = $"{l.Name} (original)" });
             }
             else
             {

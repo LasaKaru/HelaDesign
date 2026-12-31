@@ -73,5 +73,24 @@ public static class ClickSegmenter
         return chosen.Aggregate((a, b) => a.Or(b)).FillHoles().Resize(image.Width, image.Height).Hard();
     }
 
+    /// <summary>
+    /// The connected area of similar colour around each click. Used inside an object that already is a layer of its
+    /// own, where there is no background left to tell the object from.
+    /// </summary>
+    public static Mask SameColour(RgbaImage image, Selection sel)
+    {
+        using var img = image.ToBgr();
+        Mask Flood(IReadOnlyList<SKPoint> points)
+        {
+            using var flood = new Mat(image.Height + 2, image.Width + 2, MatType.CV_8UC1, Scalar.All(0));
+            foreach (var p in points)
+                Cv2.FloodFill(img, flood, new Point((int)Math.Clamp(p.X, 0, image.Width - 1), (int)Math.Clamp(p.Y, 0, image.Height - 1)), Scalar.All(0), out _,
+                    Scalar.All(36), Scalar.All(36), FloodFillFlags.MaskOnly | FloodFillFlags.FixedRange | FloodFillFlags.Link4 | (FloodFillFlags)(255 << 8));
+            using var region = new Mat(flood, new Rect(1, 1, image.Width, image.Height));
+            return Mask.FromMat(region);
+        }
+        return Flood(sel.Include).FillHoles().Without(Flood(sel.Exclude));
+    }
+
     static byte At(Mask m, SKPoint p) => m[(int)Math.Clamp(p.X, 0, m.Width - 1), (int)Math.Clamp(p.Y, 0, m.Height - 1)];
 }

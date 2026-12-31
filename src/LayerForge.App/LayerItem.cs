@@ -18,7 +18,7 @@ public sealed partial class LayerItem(MainViewModel owner, Node node) : Observab
     public double Indent => Depth * 16;
     public bool IsText => Node.Type == NodeType.Text;
     public bool IsVector => Node.Type == NodeType.Vector;
-    public bool NeedsCheck => Node.Text?.NeedsCheck == true;
+    public bool NeedsCheck => IsText && Node.Text!.NeedsCheck;
     public ImageSource? Thumbnail => Node.Image is { } i && Node.Type == NodeType.Raster ? owner.Thumbnail(i) : null;
     public Brush? Swatch => IsVector ? Frozen(SceneRenderer.ParseFill(Node.Fill)) : null;
 

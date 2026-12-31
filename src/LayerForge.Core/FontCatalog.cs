@@ -52,9 +52,17 @@ public static class FontCatalog
         var styles = Styles(key.Item1);
         return styles.FirstOrDefault(s => s.PostScriptName == key.Item2)?.Typeface
                ?? Regular(styles)?.Typeface
-               ?? SKTypeface.FromFamilyName(key.Item1)
+               ?? SKTypeface.FromFamilyName(key.Item1, Guess(key.Item2))
                ?? SKTypeface.Default;
     });
+
+    /// <summary>A stand-in for a missing bold font should at least be bold.</summary>
+    static SKFontStyle Guess(string postScriptName)
+    {
+        bool Has(string word) => postScriptName.Contains(word, StringComparison.OrdinalIgnoreCase);
+        return new SKFontStyle(Has("Black") || Has("Heavy") ? 900 : Has("Bold") ? 700 : Has("Light") || Has("Thin") ? 300 : 400,
+            (int)SKFontStyleWidth.Normal, Has("Italic") || Has("Oblique") ? SKFontStyleSlant.Italic : SKFontStyleSlant.Upright);
+    }
 
     public static FontFace? Regular(IReadOnlyList<FontFace> styles) =>
         styles.OrderBy(s => Math.Abs(s.Typeface.FontWeight - 400) + (s.Typeface.IsItalic ? 1000 : 0) + Math.Abs(s.Typeface.FontWidth - 5) * 100).FirstOrDefault();
