@@ -59,7 +59,7 @@ public sealed partial class MainViewModel
     string Counts()
     {
         var all = SceneOps.All(Session!.Scene).ToList();
-        var texts = all.Count(n => n is { Type: NodeType.Text, Visible: true });
+        var texts = all.Count(n => n.Type == NodeType.Text); // also those that wait behind their original lettering
         var objects = all.Count(n => n.Role == NodeRole.Object);
         return new AnalysisResult(Session.Project, [], texts, objects, all.Count(n => n.Type == NodeType.Text && n.Text!.NeedsCheck), 0).Summary;
     }

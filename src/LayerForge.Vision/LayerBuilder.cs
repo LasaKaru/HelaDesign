@@ -87,7 +87,12 @@ public static class LayerBuilder
             visible = visible.Or(seams);
             solid = solid.Or(seams);
             var hidden = solid.Or(covered.And(behind)).FillHoles().And(covered);
-            if (!whole) hidden = Enclosed(Even(hidden, solid, covered), solid);
+            if (!whole)
+            {
+                var sure = Enclosed(Even(hidden, solid, covered), solid);
+                // The middle of a letter's stroke is hidden too, if everything around it is.
+                hidden = sure.Or(solid.Or(sure).FillHoles().And(hidden));
+            }
             var source = image;
             var alpha = visible;
             if (!hidden.IsEmpty)

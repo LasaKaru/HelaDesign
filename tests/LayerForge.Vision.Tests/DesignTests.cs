@@ -276,6 +276,45 @@ public class LetteringTests
     }
 }
 
+public class LetterHoleTests
+{
+    [Theory]
+    [InlineData(24)]
+    [InlineData(34)]
+    [InlineData(46)]
+    public async Task Letters_leave_no_holes_in_the_ribbon(double size)
+    {
+        // Without AI the letters are missing in the shape of the ribbon. The white ground must not show through there.
+        void Letters(SKCanvas c) => Samples.Text(c, "International", Samples.Bold, size, 0xFFFFFFFF, 60, 112);
+        // Notched tails: not a simple outline, so the hidden part has to be worked out from the surroundings.
+        void Ribbon(SKCanvas c)
+        {
+            using var red = Samples.Fill(0xFFE53955);
+            using var p = new SKPath();
+            p.AddPoly([new(5, 40), new(80, 40), new(80, 66), new(340, 66), new(340, 40), new(415, 40), new(395, 70), new(415, 100), new(380, 100), new(380, 130), new(40, 130), new(40, 100), new(5, 100), new(25, 70)]);
+            c.DrawPath(p, red);
+        }
+        var img = Samples.Draw(420, 200, c =>
+        {
+            c.Clear(SKColors.White);
+            Ribbon(c);
+            Letters(c);
+        }, jpg: true);
+        var ink = Samples.Draw(420, 200, Letters).AlphaMask();
+        var band = Samples.Draw(420, 200, Ribbon).AlphaMask();
+        var split = await LayerBuilder.SplitAsync(img, [new("Ribbon", band.Without(ink.Hard(0))), new("Letters", ink)], new Repairer(null));
+        var (ribbon, letters) = (split.Layers[0], split.Layers[1]);
+        var holes = 0;
+        for (var y = 70; y < 126; y++)
+        for (var x = 44; x < 376; x++)
+        {
+            if (ribbon.Image.Data[ribbon.Image.Offset(x - ribbon.X, y - ribbon.Y) + 3] < 250) holes++;
+            if (ink[x, y] == 255 && letters.Image.Data[letters.Image.Offset(x - letters.X, y - letters.Y) + 3] < 200) holes++;
+        }
+        Assert.Equal(0, holes);
+    }
+}
+
 public class BareGroundTests
 {
     [Fact]
