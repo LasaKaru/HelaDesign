@@ -1,0 +1,12 @@
+bin/
+obj/
+.vs/
+*.user
+node_modules/
+psd-writer/dist/
+.venv/
+__pycache__/
+.pytest_cache/
+artifacts/
+models/
+*.lforge.tmp

@@ -1,0 +1,18 @@
+{
+  "name": "layerforge-psd-writer",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Packs a prepared LayerForge scene into a layered PSD with real text layers.",
+  "license": "MIT",
+  "scripts": {
+    "build": "esbuild src/write-psd.mjs --bundle --platform=node --target=node20 --outfile=dist/write-psd.cjs",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "ag-psd": "^34.4.5",
+    "pngjs": "^7.0.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  }
+}
