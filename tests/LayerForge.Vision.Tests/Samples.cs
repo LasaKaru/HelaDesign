@@ -9,7 +9,8 @@ namespace LayerForge.Vision.Tests;
 /// </summary>
 static class Samples
 {
-    public static readonly string Font = new[] { "Arial", "DejaVu Sans" }.First(FontCatalog.IsInstalled);
+    // Liberation Sans has the same letter widths as Arial, so Linux and Windows test the same picture.
+    public static readonly string Font = new[] { "Arial", "Liberation Sans", "DejaVu Sans" }.First(FontCatalog.IsInstalled);
     public static FontFace Bold => FontCatalog.Styles(Font).First(f => f.Typeface is { IsBold: true, IsItalic: false } && f.Typeface.FontWidth == 5);
     public static FontFace Regular => FontCatalog.Regular(FontCatalog.Styles(Font))!;
 

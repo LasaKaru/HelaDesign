@@ -225,6 +225,15 @@ public class GroupTests
 
 public class LetteringTests
 {
+    [Theory]
+    [InlineData("HOLD YOURHEAD HIGH", "HOLD YOUR HEAD HIGH", "HOLD YOUR HEAD HIGH")]
+    [InlineData("Hold YourHead", "HOLD YOUR HEAD", "Hold Your Head")] // only the gap is taken over
+    [InlineData("HAPPY", "H A P P Y", "HAPPY")]
+    [InlineData("HOLD YOUR HEAD", "HOLDYOUR HEAD", "HOLD YOUR HEAD")]
+    [InlineData("HOLD YOURHEAD", "HOLD YOUR HEAR", "HOLD YOURHEAD")]
+    public void A_missed_gap_between_words_comes_from_another_reading(string text, string other, string want) =>
+        Assert.Equal(want, TextDetector.WithGaps(text, other));
+
     [Fact]
     public async Task Letters_leave_no_ghost_on_a_ribbon()
     {

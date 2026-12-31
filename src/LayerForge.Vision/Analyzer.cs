@@ -153,6 +153,7 @@ public sealed class Analyzer(IAiEngine? ai = null) : IDisposable
         var alike = TextDetector.Alike(best.Text, line.Text);
         if (alike < 0.95 && Math.Abs(best.Text.Length - line.Text.Length) <= 1 && best.Sure > line.Confidence + (alike < 0.65 ? -0.15 : 0.03))
             line = line with { Text = best.Text, Confidence = best.Sure };
+        line = line with { Text = TextDetector.WithGaps(line.Text, best.Text) };
         if (line.Angle == 0 && TextInk.Neighbours(image, line.Box, ink) is { } wider)
         {
             var longer = line with { Corners = wider };

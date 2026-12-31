@@ -103,6 +103,21 @@ public sealed class TextDetector : IDisposable
         return 1 - (double)row[^1] / Math.Max(a.Length, b.Length);
     }
 
+    /// <summary>
+    /// Small gaps between words are easily missed. If another reading has the same letters and more words, its gaps
+    /// are used. Widely spaced letters ("H A P P Y") are not words.
+    /// </summary>
+    internal static string WithGaps(string text, string other)
+    {
+        static string Close(string s) => s.Replace(" ", "");
+        static int Singles(string s) => s.Split(' ').Count(w => w.Length == 1);
+        if (!Close(text).Equals(Close(other), StringComparison.OrdinalIgnoreCase)) return text;
+        if (other.Count(c => c == ' ') <= text.Count(c => c == ' ') || Singles(other) > Singles(text)) return text;
+        var letters = Close(text);
+        var i = 0;
+        return string.Concat(other.Select(c => c == ' ' ? ' ' : letters[i++]));
+    }
+
     static string Plain(string s) => new([.. s.ToLowerInvariant().Where(char.IsLetterOrDigit)]);
 
     static string Model(string file) => Path.Combine(AppContext.BaseDirectory, "models", "v5", file);
@@ -126,6 +141,8 @@ public sealed class TextDetector : IDisposable
             var a = l.Box;
             // Script lettering reaches far above and below its line, so its box may cover smaller text without being the same.
             // Slanted lines overlap as well: two sure, entirely different words are two lines.
+            var twin = kept.FindIndex(k => Overlap(a, k.Box) > 0.6);
+            if (twin >= 0) kept[twin] = kept[twin] with { Text = WithGaps(kept[twin].Text, l.Text) };
             if (kept.All(k => Overlap(a, k.Box) < (Math.Min(l.Confidence, k.Confidence) > 0.85 && Alike(l.Text, k.Text) < 0.3 ? 0.7 : 0.4) || Math.Max(a.Height, k.Box.Height) > 2.2 * Math.Min(a.Height, k.Box.Height))) kept.Add(l);
         }
         return [.. kept.OrderBy(l => l.Box.Top).ThenBy(l => l.Box.Left)];
