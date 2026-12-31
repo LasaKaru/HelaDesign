@@ -83,17 +83,25 @@ public static class FontMatcher
     static SKRect? Edges(Mask m)
     {
         if (m.Bounds(40) is not { } b) return null;
-        double Cover(Func<int, byte> at, int n)
+        // Strongest pixel of a row or column, as a part of a whole pixel.
+        double Row(int y) => Enumerable.Range(b.Left, b.Width).Max(x => m[x, y]) / 255.0;
+        double Column(int x) => Enumerable.Range(b.Top, b.Height).Max(y => m[x, y]) / 255.0;
+        // Blur spreads an edge over several pixels. Together they are as wide as the edge really was, so a single
+        // faint pixel outside does not count as another whole row of letters.
+        static double Soft(Func<int, double> cover, int length)
         {
-            var max = 0;
-            for (var i = 0; i < n; i++) max = Math.Max(max, at(i));
-            return max / 255.0;
+            double sum = 0;
+            for (var i = 0; i < Math.Min(4, length); i++)
+            {
+                var c = cover(i);
+                sum += c;
+                if (c >= 0.5) return i + 1 - sum;
+            }
+            return 1 - cover(0);
         }
-        var l = Cover(i => m[b.Left, b.Top + i], b.Height);
-        var r = Cover(i => m[b.Right - 1, b.Top + i], b.Height);
-        var t = Cover(i => m[b.Left + i, b.Top], b.Width);
-        var bt = Cover(i => m[b.Left + i, b.Bottom - 1], b.Width);
-        return new SKRect((float)(b.Left + 1 - l), (float)(b.Top + 1 - t), (float)(b.Right - 1 + r), (float)(b.Bottom - 1 + bt));
+        return new SKRect(
+            (float)(b.Left + Soft(i => Column(b.Left + i), b.Width)), (float)(b.Top + Soft(i => Row(b.Top + i), b.Height)),
+            (float)(b.Right - Soft(i => Column(b.Right - 1 - i), b.Width)), (float)(b.Bottom - Soft(i => Row(b.Bottom - 1 - i), b.Height)));
     }
 
     static Mask Turn(Mask m, SKPoint pivot, double angle)

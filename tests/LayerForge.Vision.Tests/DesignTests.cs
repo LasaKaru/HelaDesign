@@ -225,6 +225,20 @@ public class GroupTests
 
 public class LetteringTests
 {
+    [Fact]
+    public void One_faint_pixel_does_not_make_small_print_taller()
+    {
+        var img = Samples.Draw(300, 60, c => Samples.Text(c, "HOLD YOUR HEAD HIGH", Samples.Regular, 17, 0xFFFFFFFF, 20, 40));
+        var ink = new Mask(300, 60);
+        for (var i = 0; i < ink.Data.Length; i++) ink.Data[i] = img.Data[i * 4 + 3];
+        ink[100, 40] = 72; // blur of a JPG below the line
+        ink[100, 41] = 41;
+        var m = Assert.Single(FontMatcher.Match("HOLD YOUR HEAD HIGH", ink, 0, SKColors.White, 1, [Samples.Font]).Take(1));
+        Assert.InRange(m.Text.SizePx, 17 * 0.97, 17 * 1.03);
+        Assert.InRange(m.Text.BaselineY, 39.5, 40.5);
+        Assert.True(m.Score > Analyzer.SameFontSmall);
+    }
+
     [Theory]
     [InlineData("HOLD YOURHEAD HIGH", "HOLD YOUR HEAD HIGH", "HOLD YOUR HEAD HIGH")]
     [InlineData("Hold YourHead", "HOLD YOUR HEAD", "Hold Your Head")] // only the gap is taken over
