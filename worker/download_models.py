@@ -32,7 +32,7 @@ def main() -> int:
         except GatedRepoError:
             print(f"Open https://huggingface.co/{m.repo}, accept the terms, run 'hf auth login', then try again.", file=sys.stderr)
             return 1
-    print("\nDone. Restart LayerForge to use the models.")
+    print("\nDone. The models are ready to use.")
     return 0
 
 

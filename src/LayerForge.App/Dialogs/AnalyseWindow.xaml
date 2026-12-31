@@ -1,0 +1,30 @@
+<Window x:Class="LayerForge.App.Dialogs.AnalyseWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Analyse" Width="500" SizeToContent="Height" WindowStartupLocation="CenterOwner" ResizeMode="NoResize" ShowInTaskbar="False" Background="{StaticResource ChromeRaised}" Foreground="{StaticResource Ink}">
+    <StackPanel Margin="20,16">
+        <CheckBox x:Name="FindText" Content="Find text and make it editable" IsChecked="True" />
+        <CheckBox x:Name="FindObjects" Content="Find objects and put each on its own layer" IsChecked="True" />
+
+        <StackPanel Margin="28,6,0,8" IsEnabled="{Binding IsChecked, ElementName=FindObjects}">
+            <TextBlock Text="What is in the picture? Separate with commas." FontSize="13" />
+            <TextBox x:Name="Words" Margin="0,6,0,6" ToolTip="For example: gift box, red bauble, flower" AutomationProperties.Name="Objects to look for" />
+            <StackPanel x:Name="Presets" Orientation="Horizontal" />
+            <TextBlock x:Name="WordsHint" Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,8,0,0"
+                       Text="Looking for named objects needs the AI models. Without them, LayerForge finds objects that stand out from a plain background, and you can click the others with the Select tool." />
+        </StackPanel>
+
+        <StackPanel x:Name="CheckerboardPart">
+            <CheckBox x:Name="Checkerboard" Content="Remove the grey and white checkerboard" IsChecked="True" />
+            <TextBlock Style="{StaticResource Caption}" Margin="28,0,0,8" TextWrapping="Wrap" Text="It is painted into this picture. Removing it gives real transparency." />
+        </StackPanel>
+        <StackPanel x:Name="ProPart">
+            <CheckBox x:Name="Pro" Content="Pro mode: also complete hidden parts" />
+            <TextBlock Style="{StaticResource Caption}" Margin="28,0,0,8" TextWrapping="Wrap" Text="Uses Qwen-Image-Layered. It can take minutes and needs a large graphics card. Visible areas keep their original pixels." />
+        </StackPanel>
+        <TextBlock x:Name="ReplaceHint" Style="{StaticResource Caption}" Margin="0,4,0,0" TextWrapping="Wrap" Text="This starts again from the original picture and replaces the current layers. Undo brings them back." />
+
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0">
+            <Button Style="{StaticResource AccentButton}" Content="Analyse" IsDefault="True" Click="OnOk" />
+            <Button Style="{StaticResource PlainButton}" Content="Cancel" IsCancel="True" Margin="8,0,0,0" />
+        </StackPanel>
+    </StackPanel>
+</Window>

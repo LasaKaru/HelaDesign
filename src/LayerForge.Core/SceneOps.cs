@@ -2,6 +2,8 @@ using SkiaSharp;
 
 namespace LayerForge.Core;
 
+public enum DropPlace { Above, Below, Into }
+
 /// <summary>Edits on a scene. Every method returns a new scene and leaves the old one untouched.</summary>
 public static class SceneOps
 {
@@ -72,15 +74,6 @@ public static class SceneOps
     public static Scene InsertAbove(Scene s, string belowId, Node node) =>
         Locate(s, belowId) is var (parent, i) ? Insert(s, node, parent, i + 1) : Insert(s, node);
 
-    /// <summary>Moves a layer to a new place. The index counts positions before the layer is taken out.</summary>
-    public static Scene Reorder(Scene s, string id, string? newParentId, int newIndex)
-    {
-        if (Find(s, id) is not { } node || Locate(s, id) is not var (oldParent, oldIndex)) return s;
-        if (newParentId is not null && Self(node).Any(n => n.Id == newParentId)) return s; // a group cannot go inside itself
-        if (oldParent == newParentId && oldIndex < newIndex) newIndex--;
-        return Insert(Remove(s, id), node, newParentId, newIndex);
-    }
-
     /// <summary>Moves a layer one step up (+1) or down (-1) inside its own group.</summary>
     public static Scene Nudge(Scene s, string id, int step)
     {
@@ -88,6 +81,23 @@ public static class SceneOps
         var count = (parent is null ? s.Layers : Find(s, parent)!.Children!).Count;
         var target = i + step;
         return target < 0 || target >= count ? s : Insert(Remove(s, id), Find(s, id)!, parent, target);
+    }
+
+    /// <summary>Drops layers next to another layer, or on top inside a group. Their order among each other stays.</summary>
+    public static Scene Drop(Scene s, IEnumerable<string> ids, string targetId, DropPlace place)
+    {
+        var moving = Roots(s, ids);
+        if (moving.SelectMany(Self).Any(n => n.Id == targetId) || Locate(s, targetId) is null) return s;
+        var result = Remove(s, moving.Select(n => n.Id));
+        if (place == DropPlace.Into)
+        {
+            foreach (var n in moving) result = Insert(result, n, targetId);
+            return result;
+        }
+        var (parent, index) = Locate(result, targetId)!.Value;
+        if (place == DropPlace.Above) index++;
+        foreach (var n in moving) result = Insert(result, n, parent, index++);
+        return result;
     }
 
     /// <summary>Selected layers without those that already sit inside another selected group, bottom to top.</summary>

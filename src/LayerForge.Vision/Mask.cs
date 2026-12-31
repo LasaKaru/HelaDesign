@@ -169,6 +169,25 @@ public sealed class Mask
         return FromMat(m);
     }
 
+    /// <summary>A brush stroke with round ends and a slightly soft edge.</summary>
+    public static Mask FromStroke(int w, int h, IReadOnlyList<SKPoint> points, float diameter)
+    {
+        using var surface = SKSurface.Create(new SKImageInfo(w, h, SKColorType.Rgba8888, SKAlphaType.Premul));
+        using var path = StrokePath(points);
+        using var paint = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = diameter, StrokeCap = SKStrokeCap.Round, StrokeJoin = SKStrokeJoin.Round };
+        surface.Canvas.Clear(SKColors.Transparent);
+        surface.Canvas.DrawPath(path, paint);
+        return RgbaImage.FromSurface(surface, w, h).AlphaMask();
+    }
+
+    public static SKPath StrokePath(IReadOnlyList<SKPoint> points)
+    {
+        var path = new SKPath();
+        path.MoveTo(points[0]);
+        foreach (var p in points) path.LineTo(p); // a single click still gives a dot
+        return path;
+    }
+
     public static Mask FromRect(int w, int h, SKRectI r)
     {
         var m = new Mask(w, h);

@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>layerforge</AssemblyName>
+    <RootNamespace>LayerForge.Cli</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../LayerForge.WorkerClient/LayerForge.WorkerClient.csproj" />
+  </ItemGroup>
+</Project>

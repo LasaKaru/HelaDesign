@@ -13,6 +13,14 @@ public class ToolTests
     }
 
     [Fact]
+    public void A_brush_stroke_becomes_a_mask()
+    {
+        var m = Mask.FromStroke(100, 60, [new(20, 30), new(80, 30)], 10);
+        Assert.Equal((255, 255, 0, 0), (m[20, 30], m[50, 33], m[50, 38], m[90, 30]));
+        Assert.InRange(Mask.FromStroke(100, 60, [new(50, 30)], 20).Count(), 290, 335); // one click is a dot
+    }
+
+    [Fact]
     public async Task Text_box_turns_lettering_into_live_text_and_keeps_a_backup()
     {
         var img = Samples.Flat();

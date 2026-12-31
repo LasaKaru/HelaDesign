@@ -1,0 +1,184 @@
+<Window x:Class="LayerForge.App.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:app="clr-namespace:LayerForge.App"
+        xmlns:panels="clr-namespace:LayerForge.App.Panels"
+        Title="{Binding Title}" Width="1280" Height="820" MinWidth="900" MinHeight="560"
+        WindowStartupLocation="CenterScreen" Background="{StaticResource Chrome}" Foreground="{StaticResource Ink}"
+        AllowDrop="True" Drop="OnDrop" DragOver="OnDragOver">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- Top bar -->
+        <Border BorderBrush="{StaticResource Hairline}" BorderThickness="0,0,0,1" Padding="8,6">
+            <DockPanel LastChildFill="False">
+                <Button Style="{StaticResource FlatButton}" Command="{Binding OpenCommand}" ToolTip="Open a picture or project (Ctrl+O)">
+                    <StackPanel Orientation="Horizontal"><Path Style="{StaticResource Icon}" Data="{StaticResource IconOpen}" /><TextBlock Text="Open" Margin="8,0,0,0" /></StackPanel>
+                </Button>
+                <Button Style="{StaticResource FlatButton}" Command="{Binding SaveCommand}" ToolTip="Save the project (Ctrl+S)">
+                    <StackPanel Orientation="Horizontal"><Path Style="{StaticResource Icon}" Data="{StaticResource IconSave}" /><TextBlock Text="Save" Margin="8,0,0,0" /></StackPanel>
+                </Button>
+                <Rectangle Width="1" Fill="{StaticResource Hairline}" Margin="8,4" />
+                <Button Style="{StaticResource FlatButton}" Command="{Binding AnalyseCommand}" ToolTip="Find the text and objects, and put each on its own layer">
+                    <StackPanel Orientation="Horizontal"><Path Style="{StaticResource Icon}" Data="{StaticResource IconAnalyse}" /><TextBlock Text="Analyse" Margin="8,0,0,0" /></StackPanel>
+                </Button>
+                <Rectangle Width="1" Fill="{StaticResource Hairline}" Margin="8,4" />
+                <Button Style="{StaticResource FlatButton}" Command="{Binding UndoCommand}" ToolTip="{Binding UndoHint}">
+                    <StackPanel Orientation="Horizontal"><Path Style="{StaticResource Icon}" Data="{StaticResource IconUndo}" /><TextBlock Text="Undo" Margin="8,0,0,0" /></StackPanel>
+                </Button>
+                <Button Style="{StaticResource FlatButton}" Command="{Binding RedoCommand}" ToolTip="{Binding RedoHint}">
+                    <StackPanel Orientation="Horizontal"><Path Style="{StaticResource Icon}" Data="{StaticResource IconRedo}" /><TextBlock Text="Redo" Margin="8,0,0,0" /></StackPanel>
+                </Button>
+
+                <Button x:Name="ExportButton" DockPanel.Dock="Right" Style="{StaticResource AccentButton}" Click="OnExportClick" IsEnabled="{Binding HasProject}" ToolTip="Export as PSD, AI, SVG, PNG or JPG">
+                    <StackPanel Orientation="Horizontal"><Path Style="{StaticResource Icon}" Data="{StaticResource IconExport}" /><TextBlock Text="Export" Margin="8,0,0,0" /></StackPanel>
+                    <Button.ContextMenu>
+                        <ContextMenu>
+                            <MenuItem Header="Photoshop (PSD)" Command="{Binding ExportCommand}" CommandParameter="psd" ToolTip="Live text and separate layers" />
+                            <MenuItem Header="Illustrator (AI)" Command="{Binding ExportCommand}" CommandParameter="ai" IsEnabled="{x:Static app:MainViewModel.HasIllustrator}"
+                                      ToolTip="{x:Static app:MainViewModel.IllustratorHint}" ToolTipService.ShowOnDisabled="True" />
+                            <MenuItem Header="SVG" Command="{Binding ExportCommand}" CommandParameter="svg" ToolTip="For Illustrator, Inkscape, Figma and other vector editors" />
+                            <Separator />
+                            <MenuItem Header="PNG" Command="{Binding ExportCommand}" CommandParameter="png" ToolTip="One flat picture, with transparency" />
+                            <MenuItem Header="JPG" Command="{Binding ExportCommand}" CommandParameter="jpg" ToolTip="One flat picture" />
+                        </ContextMenu>
+                    </Button.ContextMenu>
+                </Button>
+                <ToggleButton DockPanel.Dock="Right" Margin="0,0,8,0" Style="{StaticResource FlatToggle}" IsChecked="{Binding IsComparing}" IsEnabled="{Binding HasProject}" ToolTip="Show the original beside the layers (C). Drag the line to compare.">
+                    <StackPanel Orientation="Horizontal"><Path Style="{StaticResource Icon}" Data="{StaticResource IconCompare}" /><TextBlock Text="Compare with original" Margin="8,0,0,0" /></StackPanel>
+                </ToggleButton>
+            </DockPanel>
+        </Border>
+
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" MinWidth="300" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="310" MinWidth="270" MaxWidth="520" />
+            </Grid.ColumnDefinitions>
+
+            <!-- Tools -->
+            <Border BorderBrush="{StaticResource Hairline}" BorderThickness="0,0,1,0" Padding="6,8" IsEnabled="{Binding HasProject}">
+                <StackPanel>
+                    <RadioButton Style="{StaticResource ToolButton}" IsChecked="{Binding Tool, Converter={StaticResource Equals}, ConverterParameter=Move}" ToolTip="Move, scale and rotate layers (V)">
+                        <StackPanel><Path Style="{StaticResource Icon}" Data="{StaticResource IconMove}" HorizontalAlignment="Center" /><TextBlock Text="Move" Margin="0,4,0,0" /></StackPanel>
+                    </RadioButton>
+                    <RadioButton Style="{StaticResource ToolButton}" IsChecked="{Binding Tool, Converter={StaticResource Equals}, ConverterParameter=Select}" ToolTip="Click an object to put it on its own layer (S)">
+                        <StackPanel><Path Style="{StaticResource Icon}" Data="{StaticResource IconSelect}" HorizontalAlignment="Center" /><TextBlock Text="Select" Margin="0,4,0,0" /></StackPanel>
+                    </RadioButton>
+                    <RadioButton Style="{StaticResource ToolButton}" IsChecked="{Binding Tool, Converter={StaticResource Equals}, ConverterParameter=Text}" ToolTip="Make live text from a box (T)">
+                        <StackPanel><Path Style="{StaticResource Icon}" Data="{StaticResource IconText}" HorizontalAlignment="Center" /><TextBlock Text="Text" Margin="0,4,0,0" /></StackPanel>
+                    </RadioButton>
+                    <RadioButton Style="{StaticResource ToolButton}" IsChecked="{Binding Tool, Converter={StaticResource Equals}, ConverterParameter=Erase}" ToolTip="Make parts of a layer transparent (E)">
+                        <StackPanel><Path Style="{StaticResource Icon}" Data="{StaticResource IconErase}" HorizontalAlignment="Center" /><TextBlock Text="Erase" Margin="0,4,0,0" /></StackPanel>
+                    </RadioButton>
+                    <RadioButton Style="{StaticResource ToolButton}" IsChecked="{Binding Tool, Converter={StaticResource Equals}, ConverterParameter=Repair}" ToolTip="Fill a blemish from its surroundings (R)">
+                        <StackPanel><Path Style="{StaticResource Icon}" Data="{StaticResource IconRepair}" HorizontalAlignment="Center" /><TextBlock Text="Repair" Margin="0,4,0,0" /></StackPanel>
+                    </RadioButton>
+                </StackPanel>
+            </Border>
+
+            <!-- Canvas -->
+            <Grid Grid.Column="1">
+                <app:EditorCanvas x:Name="Canvas" />
+
+                <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Visibility="{Binding HasProject, Converter={StaticResource Hide}}">
+                    <TextBlock Text="Drop a picture here" FontSize="26" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                    <TextBlock Text="JPG, PNG, WebP or BMP, or a LayerForge project" Style="{StaticResource Caption}" FontSize="14" HorizontalAlignment="Center" Margin="0,8,0,20" />
+                    <Button Style="{StaticResource AccentButton}" Command="{Binding OpenCommand}" Content="Open a picture" HorizontalAlignment="Center" Padding="20,10" />
+                </StackPanel>
+
+                <!-- What the user should know about this picture -->
+                <ItemsControl ItemsSource="{Binding Notices}" VerticalAlignment="Top" Margin="16,12" MaxWidth="640">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border Background="#F2383020" BorderBrush="{StaticResource Check}" BorderThickness="1" CornerRadius="6" Padding="12,8,6,8" Margin="0,0,0,6">
+                                <DockPanel>
+                                    <Button DockPanel.Dock="Right" Style="{StaticResource FlatButton}" Padding="5" VerticalAlignment="Top" ToolTip="Dismiss"
+                                            Command="{Binding DataContext.DismissNoticeCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding}">
+                                        <Path Style="{StaticResource Icon}" Data="{StaticResource IconClose}" />
+                                    </Button>
+                                    <TextBlock Text="{Binding}" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                </DockPanel>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+
+                <!-- Next step for a picked object -->
+                <Border VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="16" Background="{StaticResource ChromeRaised}" BorderBrush="{StaticResource Hairline}"
+                        BorderThickness="1" CornerRadius="8" Padding="8">
+                    <Border.Style>
+                        <Style TargetType="Border">
+                            <Style.Triggers><DataTrigger Binding="{Binding Pending}" Value="{x:Null}"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger></Style.Triggers>
+                        </Style>
+                    </Border.Style>
+                    <StackPanel Orientation="Horizontal">
+                        <Button Style="{StaticResource AccentButton}" Command="{Binding MakeLayerCommand}" Content="Make layer" ToolTip="Put the object on its own layer (Enter)" />
+                        <Button Style="{StaticResource FlatButton}" Command="{Binding CancelPendingCommand}" Content="Cancel" Margin="6,0,0,0" ToolTip="Forget this selection (Esc)" />
+                    </StackPanel>
+                </Border>
+
+                <!-- Brush size -->
+                <Border x:Name="BrushBar" VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="16" Background="{StaticResource ChromeRaised}" BorderBrush="{StaticResource Hairline}"
+                        BorderThickness="1" CornerRadius="8" Padding="12,6">
+                    <Border.Style>
+                        <Style TargetType="Border">
+                            <Setter Property="Visibility" Value="Collapsed" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding Tool}" Value="Erase"><Setter Property="Visibility" Value="Visible" /></DataTrigger>
+                                <DataTrigger Binding="{Binding Tool}" Value="Repair"><Setter Property="Visibility" Value="Visible" /></DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Border.Style>
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Style="{StaticResource Caption}" Text="Brush size" />
+                        <Slider Width="180" Minimum="2" Maximum="300" Value="{Binding BrushSize}" Margin="10,0" VerticalAlignment="Center" ToolTip="Brush size ([ and ])" />
+                        <TextBlock VerticalAlignment="Center" Width="44" Text="{Binding BrushSize, StringFormat={}{0:0} px}" />
+                    </StackPanel>
+                </Border>
+            </Grid>
+
+            <GridSplitter Grid.Column="2" Width="5" HorizontalAlignment="Center" VerticalAlignment="Stretch" Background="{StaticResource Hairline}" ResizeBehavior="PreviousAndNext" />
+
+            <Grid Grid.Column="3">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="*" MinHeight="140" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="1.15*" MinHeight="140" />
+                </Grid.RowDefinitions>
+                <panels:LayersPanel x:Name="LayersPanel" />
+                <GridSplitter Grid.Row="1" Height="5" HorizontalAlignment="Stretch" Background="{StaticResource Hairline}" ResizeBehavior="PreviousAndNext" />
+                <panels:PropertiesPanel x:Name="PropertiesPanel" Grid.Row="2" />
+            </Grid>
+        </Grid>
+
+        <!-- Status -->
+        <Border Grid.Row="2" BorderBrush="{StaticResource Hairline}" BorderThickness="0,1,0,0" Padding="12,3">
+            <DockPanel>
+                <Button DockPanel.Dock="Right" Style="{StaticResource FlatButton}" Padding="8,3" FontSize="12" Foreground="{StaticResource InkSoft}" Content="{Binding AiStatus}" Command="{Binding AiSetupCommand}" ToolTip="AI models" />
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" IsEnabled="{Binding HasProject}">
+                    <Button Style="{StaticResource FlatButton}" Padding="8,3" FontSize="12" Content="Fit" Click="OnFit" ToolTip="Show the whole picture (Ctrl+0)" />
+                    <Button x:Name="ZoomText" Style="{StaticResource FlatButton}" Padding="8,3" FontSize="12" Width="58" Content="100%" Click="OnActualSize" ToolTip="Show actual pixels (Ctrl+1)" />
+                </StackPanel>
+                <TextBlock Text="{Binding Status}" VerticalAlignment="Center" FontSize="12.5" TextTrimming="CharacterEllipsis" />
+            </DockPanel>
+        </Border>
+
+        <!-- Long jobs -->
+        <Grid Grid.RowSpan="3" Background="#80101114" Visibility="{Binding ShowBusy, Converter={StaticResource Show}}">
+            <Border HorizontalAlignment="Center" VerticalAlignment="Center" Background="{StaticResource ChromeRaised}" BorderBrush="{StaticResource Hairline}" BorderThickness="1" CornerRadius="8" Padding="24,18" Width="380">
+                <StackPanel>
+                    <TextBlock Text="{Binding BusyText}" FontSize="14" TextWrapping="Wrap" />
+                    <ProgressBar IsIndeterminate="{Binding ShowBusy}" Height="4" Margin="0,14" />
+                    <Button Style="{StaticResource PlainButton}" Content="Cancel" HorizontalAlignment="Right" Command="{Binding CancelJobCommand}" />
+                </StackPanel>
+            </Border>
+        </Grid>
+    </Grid>
+</Window>

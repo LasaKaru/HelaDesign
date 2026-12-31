@@ -13,13 +13,16 @@ public class SceneOpsTests
     ] };
 
     [Fact]
-    public void Reorder_within_and_between_groups()
+    public void Drop_moves_layers_within_and_between_groups()
     {
         Assert.Equal("a() b(c() d()) e()", Order(Tree()));
-        Assert.Equal("b(c() d()) a() e()", Order(SceneOps.Reorder(Tree(), "a", null, 2)));
-        Assert.Equal("a() b(c()) e() d()", Order(SceneOps.Reorder(Tree(), "d", null, 3)));
-        Assert.Equal("b(c() a() d()) e()", Order(SceneOps.Reorder(Tree(), "a", "b", 1)));
-        Assert.Equal(Order(Tree()), Order(SceneOps.Reorder(Tree(), "b", "c", 0))); // not into itself
+        Assert.Equal("b(c() d()) a() e()", Order(SceneOps.Drop(Tree(), ["a"], "e", DropPlace.Below)));
+        Assert.Equal("a() b(c()) e() d()", Order(SceneOps.Drop(Tree(), ["d"], "e", DropPlace.Above)));
+        Assert.Equal("b(c() a() d()) e()", Order(SceneOps.Drop(Tree(), ["a"], "c", DropPlace.Above)));
+        Assert.Equal("a() e() b(c() d())", Order(SceneOps.Drop(Tree(), ["b"], "e", DropPlace.Above)));
+        Assert.Equal("b(c() d() a() e())", Order(SceneOps.Drop(Tree(), ["e", "a"], "b", DropPlace.Into))); // keeps their order
+        Assert.Equal(Order(Tree()), Order(SceneOps.Drop(Tree(), ["b"], "c", DropPlace.Above))); // not into itself
+        Assert.Equal(Order(Tree()), Order(SceneOps.Drop(Tree(), ["a"], "a", DropPlace.Below)));
     }
 
     [Fact]

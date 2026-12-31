@@ -1,0 +1,105 @@
+<UserControl x:Class="LayerForge.App.Panels.PropertiesPanel"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:app="clr-namespace:LayerForge.App">
+    <UserControl.Resources>
+        <Style x:Key="Number" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
+            <Setter Property="app:Commit.OnEnter" Value="True" />
+            <Setter Property="MinHeight" Value="30" />
+            <Setter Property="MinWidth" Value="0" />
+            <Setter Property="Padding" Value="8,4" />
+            <Setter Property="FontSize" Value="13" />
+        </Style>
+        <Style x:Key="Field" TargetType="TextBlock" BasedOn="{StaticResource Caption}"><Setter Property="Margin" Value="0,0,8,0" /></Style>
+    </UserControl.Resources>
+    <DockPanel>
+        <DockPanel DockPanel.Dock="Top" Margin="12,10,12,6">
+            <TextBlock Text="Properties" Style="{StaticResource PanelTitle}" />
+            <TextBlock Text="{Binding Properties.Title}" Style="{StaticResource Caption}" Margin="10,0,0,0" TextTrimming="CharacterEllipsis" HorizontalAlignment="Right" />
+        </DockPanel>
+        <ScrollViewer VerticalScrollBarVisibility="Auto" DataContext="{Binding Properties}" Focusable="False">
+            <StackPanel Margin="12,0,14,16" Visibility="{Binding HasLayer, Converter={StaticResource Show}}">
+                <TextBlock Style="{StaticResource Caption}" Text="This layer is locked. Unlock it in the Layers panel to change it." TextWrapping="Wrap" Margin="0,2,0,8" Visibility="{Binding IsLocked, Converter={StaticResource Show}}" />
+
+                <StackPanel IsEnabled="{Binding CanEdit}">
+                    <!-- Text -->
+                    <StackPanel Visibility="{Binding IsText, Converter={StaticResource Show}}">
+                        <Border Visibility="{Binding NeedsCheck, Converter={StaticResource Show}}" Background="#383020" BorderBrush="{StaticResource Check}" BorderThickness="1" CornerRadius="6" Padding="10,8" Margin="0,0,0,8">
+                            <StackPanel>
+                                <TextBlock Text="{Binding CheckHint}" TextWrapping="Wrap" FontSize="12.5" />
+                                <Button Style="{StaticResource PlainButton}" Padding="10,5" Margin="0,8,0,0" HorizontalAlignment="Left" Content="The text is right" Command="{Binding DataContext.ConfirmTextCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                            </StackPanel>
+                        </Border>
+                        <TextBox x:Name="ContentBox" Text="{Binding Content, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" IsUndoEnabled="False" MinHeight="54" MaxHeight="140"
+                                 VerticalScrollBarVisibility="Auto" SpellCheck.IsEnabled="False" FontSize="14" AutomationProperties.Name="Text" />
+
+                        <Grid Margin="0,10,0,0">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="8" /><ColumnDefinition Width="100" /></Grid.ColumnDefinitions>
+                            <ComboBox ItemsSource="{Binding Source={x:Static app:Fonts.Families}}" SelectedItem="{Binding FontFamily}" IsTextSearchEnabled="True" MaxDropDownHeight="420" MinWidth="0" ToolTip="Font" AutomationProperties.Name="Font"
+                                      VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling">
+                                <ComboBox.ItemsPanel><ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate></ComboBox.ItemsPanel>
+                            </ComboBox>
+                            <ComboBox Grid.Column="2" ItemsSource="{Binding FontStyles}" SelectedItem="{Binding FontStyle}" MinWidth="0" ToolTip="Font style" AutomationProperties.Name="Font style" />
+                        </Grid>
+                        <TextBlock Visibility="{Binding FontMissing, Converter={StaticResource Show}}" Text="{Binding FontMissingHint}" Foreground="{StaticResource Check}" TextWrapping="Wrap" FontSize="12" Margin="0,6,0,0" />
+                        <Button Style="{StaticResource PlainButton}" Margin="0,8,0,0" Content="Compare fonts with the original" ToolTip="Shows the fonts on this PC that fit the original lettering best" Command="{Binding DataContext.SuggestFontsCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+
+                        <UniformGrid Columns="3" Margin="-4,12,-4,0">
+                            <StackPanel Margin="4,0"><TextBlock Style="{StaticResource Field}" Text="Size (px)" /><TextBox Style="{StaticResource Number}" Text="{Binding Size}" Margin="0,4,0,0" AutomationProperties.Name="Size" /></StackPanel>
+                            <StackPanel Margin="4,0"><TextBlock Style="{StaticResource Field}" Text="Letter spacing" /><TextBox Style="{StaticResource Number}" Text="{Binding Tracking}" Margin="0,4,0,0" ToolTip="In 1/1000 of the text size, as in Photoshop" AutomationProperties.Name="Letter spacing" /></StackPanel>
+                            <StackPanel Margin="4,0"><TextBlock Style="{StaticResource Field}" Text="Line spacing" /><TextBox Style="{StaticResource Number}" Text="{Binding LineHeight}" Margin="0,4,0,0" ToolTip="Times the text size. Matters only with several lines." AutomationProperties.Name="Line spacing" /></StackPanel>
+                        </UniformGrid>
+                        <DockPanel Margin="0,10,0,0" LastChildFill="False">
+                            <TextBlock Style="{StaticResource Field}" Text="Alignment" />
+                            <RadioButton GroupName="Align" Style="{StaticResource ToolButton}" Width="36" Height="30" Margin="0" DockPanel.Dock="Right" IsChecked="{Binding AlignRight}" ToolTip="Right"><Path Style="{StaticResource Icon}" Data="{StaticResource IconAlignRight}" /></RadioButton>
+                            <RadioButton GroupName="Align" Style="{StaticResource ToolButton}" Width="36" Height="30" Margin="0" DockPanel.Dock="Right" IsChecked="{Binding AlignCenter}" ToolTip="Centre"><Path Style="{StaticResource Icon}" Data="{StaticResource IconAlignCenter}" /></RadioButton>
+                            <RadioButton GroupName="Align" Style="{StaticResource ToolButton}" Width="36" Height="30" Margin="0" DockPanel.Dock="Right" IsChecked="{Binding AlignLeft}" ToolTip="Left"><Path Style="{StaticResource Icon}" Data="{StaticResource IconAlignLeft}" /></RadioButton>
+                        </DockPanel>
+                    </StackPanel>
+
+                    <!-- Colour of text and shapes -->
+                    <StackPanel>
+                        <StackPanel.Style>
+                            <Style TargetType="StackPanel">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsText}" Value="True"><Setter Property="Visibility" Value="Visible" /></DataTrigger>
+                                    <DataTrigger Binding="{Binding IsVector}" Value="True"><Setter Property="Visibility" Value="Visible" /></DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </StackPanel.Style>
+                        <DockPanel Margin="0,10,0,0" LastChildFill="False">
+                            <TextBlock Style="{StaticResource Field}" Text="Colour" />
+                            <TextBox DockPanel.Dock="Right" Width="92" Style="{StaticResource Number}" Text="{Binding Hex}" AutomationProperties.Name="Colour code" />
+                            <ToggleButton x:Name="ColourButton" DockPanel.Dock="Right" Style="{StaticResource FlatToggle}" Padding="4" Margin="0,0,6,0" ToolTip="Mix a colour">
+                                <Border Width="34" Height="20" CornerRadius="3" Background="{Binding ColourBrush}" BorderBrush="#80FFFFFF" BorderThickness="1" />
+                            </ToggleButton>
+                        </DockPanel>
+                        <Grid Margin="0,6,0,0" Visibility="{Binding IsChecked, ElementName=ColourButton, Converter={StaticResource Show}}">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="50" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions><RowDefinition /><RowDefinition /><RowDefinition /></Grid.RowDefinitions>
+                            <TextBlock Style="{StaticResource Caption}" Text="Red" /><Slider Grid.Column="1" Maximum="255" Value="{Binding Red}" SmallChange="1" LargeChange="16" AutomationProperties.Name="Red" />
+                            <TextBlock Grid.Row="1" Style="{StaticResource Caption}" Text="Green" /><Slider Grid.Row="1" Grid.Column="1" Maximum="255" Value="{Binding Green}" SmallChange="1" LargeChange="16" AutomationProperties.Name="Green" />
+                            <TextBlock Grid.Row="2" Style="{StaticResource Caption}" Text="Blue" /><Slider Grid.Row="2" Grid.Column="1" Maximum="255" Value="{Binding Blue}" SmallChange="1" LargeChange="16" AutomationProperties.Name="Blue" />
+                        </Grid>
+                    </StackPanel>
+
+                    <!-- Every layer -->
+                    <UniformGrid Columns="2" Margin="-4,10,-4,0">
+                        <DockPanel Margin="4,3"><TextBlock Style="{StaticResource Field}" Width="42" Text="X" /><TextBox Style="{StaticResource Number}" Text="{Binding X}" AutomationProperties.Name="X" /></DockPanel>
+                        <DockPanel Margin="4,3"><TextBlock Style="{StaticResource Field}" Width="42" Text="Y" /><TextBox Style="{StaticResource Number}" Text="{Binding Y}" AutomationProperties.Name="Y" /></DockPanel>
+                        <DockPanel Margin="4,3"><TextBlock Style="{StaticResource Field}" Width="42" Text="Width" /><TextBox Style="{StaticResource Number}" Text="{Binding Width}" AutomationProperties.Name="Width" /></DockPanel>
+                        <DockPanel Margin="4,3"><TextBlock Style="{StaticResource Field}" Width="42" Text="Height" /><TextBox Style="{StaticResource Number}" Text="{Binding Height}" AutomationProperties.Name="Height" /></DockPanel>
+                        <DockPanel Margin="4,3"><TextBlock Style="{StaticResource Field}" Width="42" Text="Angle" /><TextBox Style="{StaticResource Number}" Text="{Binding Rotation}" AutomationProperties.Name="Angle" /></DockPanel>
+                    </UniformGrid>
+                    <DockPanel Margin="0,8,0,0">
+                        <TextBlock Style="{StaticResource Field}" Text="Opacity" />
+                        <TextBlock DockPanel.Dock="Right" Width="42" TextAlignment="Right" VerticalAlignment="Center" Text="{Binding Opacity, StringFormat={}{0:0}%}" />
+                        <Slider Maximum="100" SmallChange="1" LargeChange="10" Value="{Binding Opacity}" VerticalAlignment="Center" AutomationProperties.Name="Opacity" />
+                    </DockPanel>
+                    <Button Visibility="{Binding IsPicture, Converter={StaticResource Show}}" Style="{StaticResource PlainButton}" Margin="0,12,0,0" Content="Replace image..." Command="{Binding DataContext.ReplaceImageCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                </StackPanel>
+            </StackPanel>
+        </ScrollViewer>
+    </DockPanel>
+</UserControl>
