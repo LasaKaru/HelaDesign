@@ -81,7 +81,7 @@ public sealed class LayerTools(AssetStore assets, IAiEngine? ai = null)
         var layer = Picture(s, layerId);
         var view = await Task.Run(() => OnCanvas(s, layer), ct);
         var soft = await Analyzer.SoftEdgeAsync(view, mask, ai, ct);
-        name ??= ObjectFinder.ColourName(view, soft) + " object";
+        name ??= ObjectFinder.NameOf(view, soft.Hard());
         var (scene, cut) = await LiftAsync(s, layer, view, soft, name, ct);
         if (cut is null) return new ToolResult(s, null);
         return new ToolResult(SceneOps.InsertAbove(scene, layerId, cut with { Role = NodeRole.Object }), cut.Id);

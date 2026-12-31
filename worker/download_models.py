@@ -1,7 +1,7 @@
 """
 Downloads the AI models once. After that the worker runs offline.
 
-python download_models.py              Standard mode (about 2 GB, no account needed)
+python download_models.py              Standard mode (about 2.3 GB, no account needed)
 python download_models.py sam3         SAM 3, finds objects by words more reliably (needs a Hugging Face account)
 python download_models.py qwen         Pro mode (about 58 GB, for graphics cards with 24 GB or more)
 """
@@ -14,7 +14,7 @@ from huggingface_hub.errors import GatedRepoError
 
 from models import MODELS
 
-STANDARD = ["lama", "sam2", "dino", "birefnet"]
+STANDARD = ["lama", "sam2", "sam2_large", "dino", "vitmatte"]
 
 
 def main() -> int:

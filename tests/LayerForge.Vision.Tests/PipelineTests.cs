@@ -96,7 +96,7 @@ public class PipelineTests(ITestOutputHelper log)
         var pattern = Checkerboard.Detect(img);
         log.WriteLine($"{pattern}");
         Assert.NotNull(pattern);
-        Assert.Equal(10, pattern.Size);
+        Assert.Equal(10, pattern.Size, 0.05);
 
         var clean = Checkerboard.Remove(img, pattern);
         Save("fake_clean", clean);

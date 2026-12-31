@@ -46,7 +46,7 @@ public partial class AiSetupWindow : Window
 
     async void OnDownload(object sender, RoutedEventArgs e)
     {
-        List<string> models = [.. Standard.IsChecked == true ? ["lama", "sam2", "dino", "birefnet"] : (string[])[], .. Qwen.IsChecked == true ? ["qwen"] : (string[])[]];
+        List<string> models = [.. Standard.IsChecked == true ? ["lama", "sam2", "sam2_large", "dino", "vitmatte"] : (string[])[], .. Qwen.IsChecked == true ? ["qwen"] : (string[])[]];
         if (models.Count == 0) return;
         Download.IsEnabled = Standard.IsEnabled = Qwen.IsEnabled = false;
         Bar.Visibility = Visibility.Visible;

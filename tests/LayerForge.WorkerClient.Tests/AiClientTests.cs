@@ -28,6 +28,9 @@ public class AiClientTests
         Assert.Equal(["Gift box", "Gift box 2", "Star"], found.Select(f => f.Name));
         Assert.Equal(10 * 40, found[0].Mask.Count());
 
+        var all = await ai.SegmentAllAsync(Picture(), new Mask(Picture().Width, Picture().Height));
+        Assert.Equal(10 * Picture().Width, Assert.Single(all).Mask.Count());
+
         var mask = await ai.SegmentClickAsync(Picture(), Selection.At(30.5f, 20));
         Assert.Equal(255, mask[30, 20]);
         Assert.Equal(0, mask[5, 5]);
@@ -78,7 +81,13 @@ public class AiClientTests
     {
         using var ai = await AiClient.ConnectAsync(Fake);
         using var analyzer = new Analyzer(ai);
-        var r = await analyzer.AnalyzeAsync(Picture(width), new AnalyzeOptions { Words = ["ribbon"], FindText = false });
+        // Rough ground: on a plain one the smooth built-in repair is better, and the AI is not asked.
+        var img = Picture(width);
+        var rng = new Random(2);
+        for (var i = 0; i < img.Data.Length; i += 4)
+            if (i / 4 % width >= 10) img.Data[i] = (byte)rng.Next(60, 250);
+            else img.Data[i + 2] = 255;
+        var r = await analyzer.AnalyzeAsync(img, new AnalyzeOptions { Words = ["ribbon"], FindText = false });
         Assert.Equal("Ribbon", Assert.Single(r.Project.Scene.Layers, n => n.Role == NodeRole.Object).Name);
         Assert.InRange(r.Difference, 0, 2);
         Assert.Equal(green, r.Project.Assets.Pixels(SceneOps.ByRole(r.Project.Scene, NodeRole.Background)!.Image!).Data[1]);

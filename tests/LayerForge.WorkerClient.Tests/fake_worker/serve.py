@@ -55,6 +55,10 @@ class Handler(BaseHTTPRequestHandler):
             words = json.loads(parts["words"])
             mask = base64.b64encode(png(w, h, lambda x, y: (255 if x < 10 else 0,))).decode()
             self.reply(200, json.dumps({"objects": [{"word": k, "score": 0.9, "box": [0, 0, 10, h], "mask": mask} for k in words]}).encode())
+        elif self.path == "/segment/all":
+            assert struct.unpack(">II", parts["skip"][16:24]) == (w, h)
+            mask = base64.b64encode(png(w, h, lambda x, y: (255 if y < 10 else 0,))).decode()
+            self.reply(200, json.dumps({"objects": [{"word": "", "score": 0.8, "box": [0, 0, w, 10], "mask": mask}]}).encode())
         elif self.path == "/segment/click":
             s = json.loads(parts["selection"])
             x0, y0 = s["include"][0]

@@ -103,7 +103,7 @@ def test_grounding_dino_then_sam2(folders, monkeypatch):
     GroundingDinoProcessor(GroundingDinoImageProcessor(size={"shortest_edge": 64, "longest_edge": 100}), bert_tokenizer(path)).save_pretrained(path)
     GroundingDinoForObjectDetection(config).save_pretrained(path)
     tiny_sam2(folders / "sam2")
-    monkeypatch.setattr(models, "is_ready", lambda name: name != "sam3")
+    monkeypatch.setattr(models, "is_ready", lambda name: name in ("sam2", "dino"))
 
     found = models.segment_words(IMAGE, ["gift box", "star"], threshold=0.0)
     assert all(w in ("gift box", "star") and 0 <= s <= 1 and m.shape == (90, 140) for w, s, m in found)
@@ -135,27 +135,36 @@ def test_lama_onnx(folders):
     assert (out[outside] == np.asarray(IMAGE)[outside]).all()
 
 
-def test_birefnet_calling_convention(folders):
-    pytest.importorskip("torchvision")
-    path = folders / "birefnet"
-    path.mkdir()
-    (path / "config.json").write_text(json.dumps({"model_type": "fake_biref", "architectures": ["FakeNet"],
-                                                 "auto_map": {"AutoConfig": "fake.FakeConfig", "AutoModelForImageSegmentation": "fake.FakeNet"}}))
-    (path / "fake.py").write_text(
-        "import torch\nfrom transformers import PretrainedConfig, PreTrainedModel\n"
-        "class FakeConfig(PretrainedConfig):\n    model_type = 'fake_biref'\n"
-        "class FakeNet(PreTrainedModel):\n    config_class = FakeConfig\n"
-        "    def __init__(self, config):\n        super().__init__(config)\n        self.w = torch.nn.Parameter(torch.ones(1))\n        self.post_init()\n"
-        "    def forward(self, x):\n        assert x.shape == (1, 3, 1024, 1024)\n        return [x[:, :1] * 0, x[:, :1] * 0 + 9 * self.w]\n")
-    from safetensors.torch import save_file
+def tiny_vitmatte(path):
+    from transformers import VitDetConfig, VitMatteConfig, VitMatteForImageMatting, VitMatteImageProcessor
 
-    save_file({"w": torch.ones(1)}, path / "model.safetensors", metadata={"format": "pt"})
-    mask = Image.new("L", IMAGE.size, 0)
-    mask.paste(255, (40, 30, 80, 60))
-    out = np.asarray(models.refine(IMAGE, mask))
-    assert out.shape == (90, 140)
-    assert out[45, 60] == 255
+    backbone = VitDetConfig(hidden_size=16, num_hidden_layers=1, num_attention_heads=2, image_size=64, patch_size=16, num_channels=4,
+                            out_features=["stage1"], residual_block_indices=[], window_block_indices=[])
+    VitMatteForImageMatting(VitMatteConfig(backbone_config=backbone, hidden_size=16, fusion_hidden_sizes=[16, 16, 8, 8])).save_pretrained(path)
+    VitMatteImageProcessor().save_pretrained(path)
+
+
+@pytest.mark.parametrize("size", [(140, 90), (1300, 700)])
+def test_cut_line_only_changes_near_the_outline(folders, size):
+    tiny_sam2(folders / "sam2")
+    tiny_vitmatte(folders / "vitmatte")
+    w, h = size
+    mask = Image.new("L", size, 0)
+    mask.paste(255, (w // 4, h // 4, w * 3 // 4, h * 3 // 4))
+    out = np.asarray(models.refine(IMAGE.resize(size), mask))
+    assert out.shape == (h, w)
+    assert out[h // 2, w // 2] == 255
     assert out[2, 2] == 0
+    empty = Image.new("L", size, 0)
+    assert np.asarray(models.refine(IMAGE.resize(size), empty)).max() == 0
+
+
+def test_every_object_has_the_size_of_the_picture(folders):
+    tiny_sam2(folders / "sam2")
+    for score, mask in models.segment_all(IMAGE):
+        assert mask.shape == (90, 140) and mask.any() and score > 0
+    assert models.segment_all(IMAGE, skip=np.ones((90, 140), bool)) == []
+
 
 
 def test_sam3_calling_convention():

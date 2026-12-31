@@ -52,7 +52,7 @@ def test_segment_text(monkeypatch):
     monkeypatch.setattr(models, "segment_words", fake)
     r = client.post("/segment/text", headers=HEAD, files={"image": png()}, data={"words": json.dumps(["gift", " "])})
     objects = r.json()["objects"]
-    assert seen == {"size": (60, 40), "words": ["gift"], "threshold": 0.4}
+    assert seen == {"size": (60, 40), "words": ["gift"], "threshold": 0.25}
     assert [(o["word"], o["box"]) for o in objects] == [("gift", [5, 10, 30, 20])]
     assert (np.asarray(Image.open(io.BytesIO(base64.b64decode(objects[0]["mask"])))) > 0).sum() == 250
 
@@ -130,18 +130,37 @@ def test_inpaint_tiles_change_only_the_hole(size):
     assert 1 <= len(calls) <= 2
 
 
-def test_refine_never_leaves_the_neighbourhood_of_the_mask():
-    mask = Image.new("L", (100, 100), 0)
-    mask.paste(255, (30, 30, 70, 70))
-    crop = (18, 18, 82, 82)
-    everything = np.full((64, 64), 255, np.uint8)
-    out = np.asarray(models.limit_to_mask(everything, mask, crop))
-    assert out[50, 50] == 255
-    assert out[20, 20] == 0
-    # The model picked another subject: keep the given mask.
-    assert (np.asarray(models.limit_to_mask(everything * 0, mask, crop)) == np.asarray(mask)).all()
+def test_a_pile_of_objects_is_not_one_object():
+    pile = [0, 0, 100, 100]
+    boxes = [("star", 0.3, pile), ("ball", 0.35, pile), ("star", 0.4, [10, 10, 30, 30]), ("woman", 0.8, [200, 0, 300, 100]), ("flower", 0.5, [210, 10, 230, 30])]
+    assert [b[1] for b in models._drop_groups(boxes)] == [0.4, 0.8, 0.5]  # the flower is part of the woman, not a second woman
+
+
+@pytest.mark.parametrize("length", [10, 1024, 1025, 3000])
+def test_tiles_cover_everything(length):
+    starts = models._starts(length, 1024, 64)
+    seen = np.zeros(length, bool)
+    for s in starts:
+        assert s >= 0
+        seen[s:s + 1024] = True
+    assert seen.all()
+    assert max(starts) + 1024 <= max(length, 1024)
 
 
 def test_repeated_boxes_are_dropped():
     boxes = [("star", 0.5, [0, 0, 10, 10]), ("ornament", 0.9, [0, 0, 10, 11]), ("gift", 0.4, [50, 50, 60, 60])]
     assert [b[0] for b in models._drop_repeats(boxes)] == ["ornament", "gift"]
+
+
+def test_dots_of_an_undecided_model_are_removed():
+    torch = pytest.importorskip("torch")
+    logits = torch.full((1, 1, 64, 64), -4.0)
+    logits[0, 0, 10:40, 10:30] = 5  # the object
+    logits[0, 0, 20, 30:36] = 3  # a tip of one pixel
+    logits[0, 0, 24::6, 14:28:6] = 0.2
+    logits[0, 0, 4::4, 44::4] = 0.2  # loose dots
+    logits[0, 0, 20:30:3, 18:26:3] = -0.2  # dotted holes
+    out = models._calm(logits)[0, 0] > 0
+    assert out[10:40, 10:30].all()
+    assert out[20, 30:32].all()
+    assert not out[:, 40:].any()

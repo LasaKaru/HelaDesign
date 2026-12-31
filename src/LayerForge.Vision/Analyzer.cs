@@ -65,7 +65,9 @@ public sealed class Analyzer(IAiEngine? ai = null) : IDisposable
         {
             progress?.Report("Reading text");
             string? mark = null;
-            foreach (var line in await Task.Run(() => _ocr.Detect(image, ct), ct))
+            // The surest readings first: a second reading of the same letters is then easy to recognise.
+            var lines = await Task.Run(() => _ocr.Detect(image, ct), ct);
+            foreach (var line in lines.OrderByDescending(l => l.Confidence * Math.Sqrt(Math.Min(l.Text.Length, 20))))
             {
                 if (Watermarks.Match(line.Text) is { } name)
                 {
@@ -73,13 +75,20 @@ public sealed class Analyzer(IAiEngine? ai = null) : IDisposable
                     keepOut = keepOut.Or(Mask.FromPolygon(image.Width, image.Height, line.Corners).Dilate(4));
                     continue;
                 }
-                if (await Task.Run(() => TextInk.Extract(image, line.Corners), ct) is { } ink)
+                var text = await Task.Run(() => CutText(image, line, ct), ct);
+                if (Watermarks.MatchPiece(line.Text) is { } piece && await Task.Run(() => IsFaint(image, line, text?.Item2), ct))
                 {
-                    if (await Task.Run(() => LooksLikeText(line, ink, ct), ct)) texts.Add((line, ink));
+                    mark = piece;
+                    keepOut = keepOut.Or(Mask.FromPolygon(image.Width, image.Height, line.Corners).Dilate(4));
                 }
-                else warnings.Add($"The text \"{line.Text}\" was read but could not be cut out. Draw a box around it with the Text tool.");
+                else if (text is var (read, ink))
+                {
+                    if (WithoutOthers(read, ink, texts) is { } own) texts.Add((read, own));
+                }
+                else if (line.Confidence > 0.85 && line.Text.Count(char.IsLetterOrDigit) > 2)
+                    warnings.Add($"The lettering \"{line.Text}\" cannot be separated cleanly, so it stays part of the picture.");
             }
-            texts = JoinWords(texts);
+            texts = JoinWords(await Task.Run(() => ShareOut(texts), ct));
             if (mark is not null)
                 warnings.Insert(0, $"This picture has a stock photo watermark ({mark}). Please use the licensed file without it. LayerForge does not remove watermarks.");
         }
@@ -103,7 +112,7 @@ public sealed class Analyzer(IAiEngine? ai = null) : IDisposable
         {
             if (options.Pro) warnings.Add("Pro mode needs the AI worker with Qwen-Image-Layered. Standard mode was used.");
             var found = options.FindObjects ? await FindObjectsAsync(image, options.Words, engine, lettering, keepOut, warnings, progress, ct) : [];
-            objectCount = found.Count;
+            objectCount = found.Count(c => !c.Shadow);
             split = await LayerBuilder.SplitAsync(image, [.. found, .. textCuts], repair, transparent, progress, ct);
         }
         if (repair.Problem is { } problem) warnings.Add($"The AI repair failed, so the built-in repair was used. ({problem})");
@@ -112,6 +121,107 @@ public sealed class Analyzer(IAiEngine? ai = null) : IDisposable
         var project = await Task.Run(() => Assemble(original, split, texts, transparent, ct), ct);
         var (difference, check) = await Task.Run(() => (Check(project, original, image), project.Scene.Layers.Count(n => n.Text?.NeedsCheck == true)), ct);
         return new AnalysisResult(project, warnings, texts.Count, objectCount, check, difference);
+    }
+
+    /// <summary>
+    /// Cuts out a line and reads the cut-out again. Only if it says the same are these really the letters: this keeps
+    /// baubles that look like "180" and 3D letters with only half their shape from becoming text.
+    /// </summary>
+    (TextLine, InkResult)? CutText(RgbaImage image, TextLine line, CancellationToken ct)
+    {
+        var best = (Text: "", Sure: 0.0, Fits: 0.0);
+        InkResult? Cut(TextLine l) => TextInk.Extract(image, l.Corners, ink =>
+        {
+            ct.ThrowIfCancellationRequested();
+            var (text, sure) = _ocr.ReadInk(ink, l.Angle, ct);
+            var fits = TextDetector.Alike(text, l.Text) * Math.Min(1, sure + 0.1);
+            // On its own, script is easier to read than in the picture ("new" instead of "neiv").
+            if (l.Confidence > 0.75 && sure > 0.9 && text.Length > 2 && fits is > 0.3 and < 0.7) fits = 0.7;
+            if (fits > best.Fits || (fits == best.Fits && sure > best.Sure)) best = (text, sure, fits);
+            return fits;
+        });
+
+        if (line.Text.Length == 1)
+            return TextInk.Extract(image, line.Corners) is { } one && LooksLikeText(line, one, ct) ? (line, one) : null;
+        if (Cut(line) is not { } ink) return null;
+        // Letters in several colours or with a 3D body come apart when the cut is not perfect. Then they stay whole.
+        if (!ink.Flat)
+        {
+            var (text, sure) = _ocr.ReadInk(ink.Alpha, line.Angle, ct);
+            if (sure < 0.7 || TextDetector.Alike(text, line.Text) < 0.95) return null;
+        }
+        var alike = TextDetector.Alike(best.Text, line.Text);
+        if (alike < 0.95 && Math.Abs(best.Text.Length - line.Text.Length) <= 1 && best.Sure > line.Confidence + (alike < 0.65 ? -0.15 : 0.03))
+            line = line with { Text = best.Text, Confidence = best.Sure };
+        if (line.Angle == 0 && TextInk.Neighbours(image, line.Box, ink) is { } wider)
+        {
+            var longer = line with { Corners = wider };
+            if (TextInk.Extract(image, wider, m => TextDetector.Alike(_ocr.ReadInk(m, 0, ct).Text, line.Text), ink.Color) is { } more)
+            {
+                // Widely spaced words are hard to read as a whole, so the new letters are also read on their own.
+                var (text, sure) = _ocr.ReadInk(more.Alpha, 0, ct);
+                if (text.Length > line.Text.Length && sure > 0.8 && TextDetector.Alike(text, line.Text) > 0.6)
+                    return (longer with { Text = line.Text.Contains(' ') ? text : text.Replace(" ", ""), Confidence = sure }, more);
+                string Side(SKRectI r)
+                {
+                    var (t, s) = _ocr.ReadInk(more.Alpha.And(Mask.FromRect(image.Width, image.Height, r)), 0, ct);
+                    return s > 0.6 && t.All(c => char.IsLetterOrDigit(c) || c is '!' or '?') ? t : "";
+                }
+                var b = ink.Alpha.Bounds(60)!.Value;
+                var left = Side(new SKRectI(0, 0, Math.Max(0, b.Left - 1), image.Height));
+                var right = Side(new SKRectI(Math.Min(image.Width, b.Right + 1), 0, image.Width, image.Height));
+                if (left + right != "") return (longer with { Text = left + line.Text + right }, more);
+            }
+        }
+        return (line, ink);
+    }
+
+    /// <summary>
+    /// Takes letters out that already belong to another line. Null if the line is only a second reading of such letters.
+    /// </summary>
+    static InkResult? WithoutOthers(TextLine line, InkResult ink, List<(TextLine Line, InkResult Ink)> texts)
+    {
+        var size = ink.Alpha.Count();
+        foreach (var (other, taken) in texts)
+        {
+            var shared = taken.Alpha.And(ink.Alpha).Count();
+            if (shared == 0) continue;
+            var alike = Math.Max(line.Box.Height, other.Box.Height) < 2.2 * Math.Min(line.Box.Height, other.Box.Height);
+            if (shared > 0.5 * size || (alike && shared > 0.5 * taken.Alpha.Count())) return null;
+            if (!alike) ink = ink with { Alpha = ink.Alpha.Without(taken.Alpha.Hard(0).Dilate(2)) };
+        }
+        return ink;
+    }
+
+    static bool IsFaint(RgbaImage image, TextLine line, InkResult? ink)
+    {
+        if (ink is not null) return TextInk.Contrast(image, ink.Alpha) < 60;
+        return true; // not even the letters could be told apart from the picture
+    }
+
+    /// <summary>
+    /// The boxes of large script overlap, so a comma or an apostrophe can end up in two lines. It goes to the line whose
+    /// middle is closer.
+    /// </summary>
+    static List<(TextLine Line, InkResult Ink)> ShareOut(List<(TextLine Line, InkResult Ink)> texts)
+    {
+        var result = texts.ToList();
+        for (var i = 0; i < result.Count; i++)
+        for (var k = 0; k < result.Count; k++)
+        {
+            if (i == k) continue;
+            var (a, b) = (result[i], result[k]);
+            if (a.Ink.Alpha.And(b.Ink.Alpha).IsEmpty) continue;
+            foreach (var part in a.Ink.Alpha.Hard(60).Components())
+            {
+                if (part.And(b.Ink.Alpha.Hard(60)).Count() < part.Count() * 0.6 || part.Bounds() is not { } r) continue;
+                double Off(SKRect box) => Math.Abs(r.MidY - box.MidY) / box.Height;
+                if (Off(a.Line.Box) <= Off(b.Line.Box)) continue;
+                a = (a.Line, a.Ink with { Alpha = a.Ink.Alpha.Without(part.Dilate(2)) });
+                result[i] = a;
+            }
+        }
+        return result;
     }
 
     /// <summary>
@@ -151,13 +261,17 @@ public sealed class Analyzer(IAiEngine? ai = null) : IDisposable
         List<string> warnings, IProgress<string>? progress, CancellationToken ct)
     {
         progress?.Report("Finding objects");
+        var ground = await Task.Run(() => ObjectFinder.Separate(image, keepOut), ct);
+        var letters = lettering.Hard(20).Dilate(1);
         List<FoundObject>? found = null;
         if (words.Count > 0 && ai.Can(AiFeature.SegmentText))
         {
             try
             {
                 var raw = await ai!.SegmentTextAsync(image, words, ct);
-                found = await Task.Run(() => Distinct([.. raw.Select(o => o with { Mask = MaskTidy.Clean(image, o.Mask) })]), ct);
+                found = await Task.Run(() => Distinct([.. raw.Select(o => o with { Mask = MaskTidy.Clean(image, o.Mask) })
+                    // Mostly bare background: the AI took everything within a frame or a circle.
+                    .Where(o => ground is null || o.Mask.And(ground.Foreground).Count() > o.Mask.Count() * 0.8)]), ct);
             }
             catch (Exception e) when (e is not OperationCanceledException)
             {
@@ -165,25 +279,114 @@ public sealed class Analyzer(IAiEngine? ai = null) : IDisposable
             }
             if (found is { Count: 0 }) warnings.Add("The AI found none of the objects you named. Try other words, or click an object with the Select tool.");
         }
-        else
+        else if (words.Count > 0) warnings.Add("Finding objects by words needs the AI worker. The built-in method was used.");
+
+        // Whatever the words did not name. On a busy photo that would be every plank and leaf, so there the words decide.
+        if (ai.Can(AiFeature.SegmentAll) && (found is null || ground is not null))
         {
-            if (words.Count > 0) warnings.Add("Finding objects by words needs the AI worker. The built-in method was used.");
+            try
+            {
+                found = [.. found ?? [], .. await OthersAsync(image, found ?? [], ground, letters, ai!, ct)];
+            }
+            catch (Exception e) when (e is not OperationCanceledException)
+            {
+                warnings.Add($"The AI could not look for further objects. ({e.Message})");
+            }
+        }
+        if (ground is not null)
+        {
+            // Parts of the foreground that are still missing. With AI results, thin remains along their edges do not count.
+            var rest = ground;
+            var taken = new Mask(image.Width, image.Height);
+            if (found is { Count: > 0 })
+            {
+                taken = found.Aggregate(taken, (m, o) => m.Or(o.Mask)).Hard();
+                rest = ground with { Foreground = ground.Foreground.Without(taken.Dilate(3)).Open(1) };
+            }
+            var more = await Task.Run(() =>
+            {
+                var left = ObjectFinder.Find(image, rest, letters);
+                if (!taken.IsEmpty) left.RemoveAll(o => ObjectFinder.IsBareGround(image, o.Mask, ground, taken.Or(letters)));
+                return left;
+            }, ct);
+            found = ObjectFinder.Numbered([.. found ?? [], .. more]);
         }
         if (found is null)
-        {
-            found = await Task.Run(() => ObjectFinder.Find(image, lettering.Hard(20).Dilate(1), keepOut), ct);
-            if (found is null)
-                warnings.Add("The background is too busy to find objects without AI. Click an object or draw a box around it with the Select tool.");
-        }
+            warnings.Add("The background is too busy to find objects without AI. Click an object or draw a box around it with the Select tool.");
+
+        found = WithoutGroups(found ?? []);
 
         var cuts = new List<Cut>();
-        foreach (var o in LayerBuilder.Order(found ?? []))
+        foreach (var o in LayerBuilder.Order(found))
         {
             ct.ThrowIfCancellationRequested();
             cuts.Add(new Cut(o.Name, await SoftEdgeAsync(image, o.Mask, ai, ct)));
         }
+        if (ground is not null && cuts.Count > 0)
+        {
+            var shadow = ObjectFinder.ShadowOf(ground, cuts.Aggregate(letters, (m, c) => m.Or(c.Alpha)));
+            if (!shadow.IsEmpty) cuts.Insert(0, new Cut("Shadow", shadow, Shadow: true));
+        }
         return cuts;
     }
+
+    /// <summary>Drops a shape that is only several other finds taken together, such as a whole number and its digits.</summary>
+    internal static List<FoundObject> WithoutGroups(List<FoundObject> found)
+    {
+        return [.. found.Where(o =>
+        {
+            var size = o.Mask.Count();
+            var members = found.Where(k => k != o && k.Mask.Count() is var n && n < size * 0.7 && n > size * 0.05 && k.Mask.And(o.Mask).Count() > n * 0.85).ToList();
+            return members.Count < 2 || members.Aggregate(new Mask(o.Mask.Width, o.Mask.Height), (m, k) => m.Or(k.Mask)).And(o.Mask).Count() < size * 0.85;
+        })];
+    }
+
+    /// <summary>Objects nobody named, found by asking the AI at many points of the picture.</summary>
+    static async Task<List<FoundObject>> OthersAsync(RgbaImage image, List<FoundObject> named, ObjectFinder.Ground? ground, Mask letters,
+        IAiEngine ai, CancellationToken ct)
+    {
+        var taken = named.Aggregate(new Mask(image.Width, image.Height), (m, o) => m.Or(o.Mask)).Hard();
+        var nothing = ground?.Foreground.Dilate(2).Invert() ?? new Mask(image.Width, image.Height);
+        var raw = await ai.SegmentAllAsync(image, nothing.Or(letters), ct);
+        return await Task.Run(() =>
+        {
+            var kept = new List<FoundObject>();
+            // Named objects and others are treated alike: a ball in front of the edge of an ornament is a thing of its own,
+            // while an eye or a button lies inside its object and belongs to it.
+            bool PartOf(Mask part, FoundObject of)
+            {
+                var whole = of.Mask;
+                var size = part.Count();
+                if (part.And(whole).Count() < size * 0.8) return false;
+                if (named.Contains(of) && of.Score > 0.7) return true; // surely what the user meant, with all that is on it
+                if (size < whole.Count() * 0.5 && ObjectFinder.ColourGap(image, part, whole.Without(part)) < 45) return true; // a twig of its branch
+                var outline = part.Dilate(3).Without(part.Dilate(1));
+                return size < whole.Count() * 0.03 || size > whole.Count() * 0.5 || outline.Without(whole.Dilate(1)).Count() < outline.Count() * 0.35;
+            }
+            var all = raw.Select(o => o with { Mask = MaskTidy.Clean(image, o.Mask) }).OrderByDescending(o => o.Mask.Count()).ToList();
+            foreach (var o in all)
+            {
+                var size = o.Mask.Count();
+                if (size == 0 || o.Mask.And(letters).Count() > size * 0.4) continue;
+                if (ground is not null && o.Mask.And(ground.Foreground).Count() < size * 0.4) continue;
+                if (ground is null && TouchesThreeSides(o.Mask)) continue; // sky, floor, wall
+                if (named.Concat(kept).Any(k => PartOf(o.Mask, k))) continue;
+                if (ground is not null)
+                {
+                    var others = all.Where(k => k.Mask.And(o.Mask).Count() < size * 0.3).Aggregate(taken.Or(letters), (m, k) => m.Or(k.Mask));
+                    if (ObjectFinder.IsBareGround(image, o.Mask, ground, others)) continue;
+                }
+                // Half over a named object and half outside: SAM drew a different border, the named one is there already.
+                var shared = o.Mask.And(taken).Count();
+                if (shared > size * 0.3 && !named.Any(k => o.Mask.And(k.Mask).Count() > size * 0.8)) continue;
+                kept.Add(o with { Name = ObjectFinder.NameOf(image, o.Mask) });
+            }
+            return kept;
+        }, ct);
+    }
+
+    static bool TouchesThreeSides(Mask m) => m.Bounds() is { } b
+        && (b.Left < 3 ? 1 : 0) + (b.Top < 3 ? 1 : 0) + (b.Right > m.Width - 3 ? 1 : 0) + (b.Bottom > m.Height - 3 ? 1 : 0) >= 3;
 
     internal static async Task<Mask> SoftEdgeAsync(RgbaImage image, Mask mask, IAiEngine? ai, CancellationToken ct)
     {
@@ -326,15 +529,16 @@ public sealed class Analyzer(IAiEngine? ai = null) : IDisposable
             }
             var (line, ink) = pending[t];
             pending.RemoveAt(t);
-            var text = TextNode(line, ink, ct);
-            if (ink.Flat && text is not null)
+            var text = TextNode(line, ink, out var fits, ct);
+            if (ink.Flat && text is { } live0 && fits)
             {
-                live.Insert(0, text);
+                live.Insert(0, live0);
                 backup.Insert(0, node with { Role = NodeRole.Lettering, Text = text.Text! with { Confidence = 1 }, Name = $"{l.Name} (original)" });
             }
             else
             {
-                // 3D, furry or multi-colour letters cannot be live text. The picture stays, the text waits beside it.
+                // 3D, furry or multi-colour letters cannot be live text, and a font that is not on this PC would change the
+                // design. The picture stays, the text waits beside it.
                 live.Insert(0, node with { Name = $"{l.Name} (picture)" });
                 if (text is not null) live.Insert(1, text with { Visible = false });
             }
@@ -350,9 +554,17 @@ public sealed class Analyzer(IAiEngine? ai = null) : IDisposable
         return p;
     }
 
-    internal static Node? TextNode(TextLine line, InkResult ink, CancellationToken ct = default)
+    /// <summary>Below this, the closest installed font is clearly a different one.</summary>
+    internal const double SameFont = 0.72, SameFontSmall = 0.5;
+
+    internal static Node? TextNode(TextLine line, InkResult ink, CancellationToken ct = default) => TextNode(line, ink, out _, ct);
+
+    /// <param name="fits">The font found draws the letters nearly as they are in the picture.</param>
+    static Node? TextNode(TextLine line, InkResult ink, out bool fits, CancellationToken ct)
     {
         var best = FontMatcher.Match(line.Text, ink.Alpha, line.Angle, ink.Color, 1, ct: ct).FirstOrDefault();
+        // In small print one pixel of blur changes a third of a letter, so the same font scores lower there.
+        fits = best?.Score >= (ink.Alpha.Bounds(60) is { Height: < 22 } ? SameFontSmall : SameFont);
         if (best is null) return null;
         return new Node(Node.NewId(), line.Text, NodeType.Text)
         {

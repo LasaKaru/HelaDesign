@@ -90,7 +90,7 @@ def features() -> dict:
 
 
 @app.post("/segment/text", dependencies=Checked)
-def segment_text(image: Annotated[UploadFile, File()], words: Annotated[str, Form()], threshold: Annotated[float, Form()] = 0.4) -> dict:
+def segment_text(image: Annotated[UploadFile, File()], words: Annotated[str, Form()], threshold: Annotated[float, Form()] = 0.25) -> dict:
     """words is a JSON list, for example ["gift box", "red bauble"]."""
     try:
         wanted = [str(w).strip() for w in json.loads(words) if str(w).strip()]
@@ -100,16 +100,32 @@ def segment_text(image: Annotated[UploadFile, File()], words: Annotated[str, For
         raise HTTPException(422, "give 1 to 40 words")
     src = read_image(image, "RGB")
     found = run(lambda: models.segment_words(src, wanted, threshold))
-    objects = []
+    return {"objects": objects(found)}
+
+
+@app.post("/segment/all", dependencies=Checked)
+def segment_all(image: Annotated[UploadFile, File()], skip: Annotated[UploadFile | None, File()] = None) -> dict:
+    """Everything that stands on its own, without names. White parts of skip need no answer."""
+    src = read_image(image, "RGB")
+    done = None
+    if skip is not None:
+        m = read_image(skip, "L")
+        same_size(src, m)
+        done = np.asarray(m) > 127
+    return {"objects": objects([("", score, mask) for score, mask in run(lambda: models.segment_all(src, done))])}
+
+
+def objects(found: list) -> list[dict]:
+    result = []
     for word, score, mask in found:
         ys, xs = np.nonzero(mask)
         if len(ys) == 0:
             continue
-        objects.append({
+        result.append({
             "word": word, "score": score, "mask": base64.b64encode(mask_png(mask)).decode(),
             "box": [int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1],
         })
-    return {"objects": objects}
+    return result
 
 
 @app.post("/segment/click", dependencies=Checked)

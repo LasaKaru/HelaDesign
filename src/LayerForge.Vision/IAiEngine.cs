@@ -8,10 +8,12 @@ namespace LayerForge.Vision;
 /// </summary>
 public interface IAiEngine
 {
-    /// <summary>What this PC can do right now: "segment_text", "segment_click", "refine", "inpaint", "decompose".</summary>
+    /// <summary>What this PC can do right now: "segment_text", "segment_click", "segment_all", "refine", "inpaint", "decompose".</summary>
     IReadOnlySet<string> Features { get; }
 
     Task<List<FoundObject>> SegmentTextAsync(RgbaImage image, IReadOnlyList<string> words, CancellationToken ct = default);
+    /// <summary>Everything that stands on its own, without names. Nothing needs to be found inside <paramref name="skip"/>.</summary>
+    Task<List<FoundObject>> SegmentAllAsync(RgbaImage image, Mask skip, CancellationToken ct = default);
     Task<Mask> SegmentClickAsync(RgbaImage image, Selection selection, CancellationToken ct = default);
     Task<Mask> RefineAsync(RgbaImage image, Mask mask, CancellationToken ct = default);
     Task<RgbaImage> InpaintAsync(RgbaImage image, Mask hole, CancellationToken ct = default);
@@ -20,7 +22,7 @@ public interface IAiEngine
 
 public static class AiFeature
 {
-    public const string SegmentText = "segment_text", SegmentClick = "segment_click", Refine = "refine",
+    public const string SegmentText = "segment_text", SegmentClick = "segment_click", SegmentAll = "segment_all", Refine = "refine",
         Inpaint = "inpaint", Decompose = "decompose";
 
     public static bool Can(this IAiEngine? ai, string feature) => ai?.Features.Contains(feature) == true;
@@ -44,6 +46,13 @@ public sealed class Repairer(IAiEngine? ai)
         {
             try
             {
+                var easy = await Task.Run(() => BuiltInInpainter.Easy(image, hole, source), ct);
+                if (!easy.IsEmpty)
+                {
+                    image = await Task.Run(() => _builtIn.Fill(image, easy, (source?.Hard() ?? hole.Hard(0).Invert()).Without(hole.Hard(0)), ct), ct);
+                    hole = hole.Hard(0).Without(easy);
+                    if (hole.IsEmpty) return image;
+                }
                 // The model has no notion of "do not copy from here", so such pixels are repaired as well and
                 // then thrown away.
                 var wide = source is null ? hole : hole.Or(source.Hard().Invert());

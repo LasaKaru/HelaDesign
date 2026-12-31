@@ -21,6 +21,29 @@ public sealed class BuiltInInpainter : IInpainter
     const int PatchRadius = 3;
     const double SmoothLimit = 3.0; // average roughness, on the 0-255 scale, still treated as a plain area
 
+    static bool IsEasy(Mask hole, double roughness, double edges, double typical) =>
+        roughness <= SmoothLimit && edges < 0.02
+        // Behind lettering the hole is thin, and the colours on both sides say more than an example from elsewhere.
+        || Thickness(hole) <= (typical < 2.5 ? 20 : roughness < 9 ? 13 : 0);
+
+    /// <summary>The parts of the hole where a smooth fill is right. An AI model would only invent shades and marks there.</summary>
+    public static Mask Easy(RgbaImage image, Mask hole, Mask? source = null)
+    {
+        hole = hole.Hard(0);
+        source = (source?.Hard() ?? hole.Invert()).Without(hole);
+        var easy = new Mask(hole.Width, hole.Height);
+        foreach (var part in hole.Dilate(8).Components())
+        {
+            var roi = part.Bounds()!.Value.Grow(12, image.Width, image.Height);
+            var h = hole.And(part).Crop(roi);
+            var s = source.Crop(roi);
+            if (h.IsEmpty || s.Count() < 64) continue;
+            var (roughness, edges, typical) = Roughness(new Plane(image, roi), h, s);
+            if (IsEasy(h, roughness, edges, typical)) easy = easy.Or(hole.And(part));
+        }
+        return easy;
+    }
+
     public RgbaImage Fill(RgbaImage image, Mask hole, Mask? source = null, CancellationToken ct = default)
     {
         var result = image.Clone();
@@ -54,9 +77,9 @@ public sealed class BuiltInInpainter : IInpainter
     static Plane FillRegion(Plane img, Mask hole, Mask source, CancellationToken ct)
     {
         var smooth = Membrane(img, source);
-        var (roughness, edges) = Roughness(img, hole, source);
+        var (roughness, edges, typical) = Roughness(img, hole, source);
         // Few sharp pixels in an otherwise plain area: the border between two colours runs through the hole.
-        if (roughness <= SmoothLimit && edges < 0.02) return smooth;
+        if (IsEasy(hole, roughness, edges, typical)) return smooth;
         // Planks, tiles, stripes and fabric repeat: if the surroundings of the hole fit well somewhere else, copy from
         // there. That keeps long lines straight, which small patches alone cannot do.
         if (BestShift(img, hole, source, ct) is var (dx, dy, error) && error < roughness * 0.75)
@@ -141,13 +164,24 @@ public sealed class BuiltInInpainter : IInpainter
         return target;
     }
 
+    /// <summary>Distance from the innermost pixel of the hole to its edge.</summary>
+    static double Thickness(Mask hole)
+    {
+        using var m = hole.ToMat();
+        using var d = new OpenCvSharp.Mat();
+        OpenCvSharp.Cv2.DistanceTransform(m, d, OpenCvSharp.DistanceTypes.L2, OpenCvSharp.DistanceTransformMasks.Mask5);
+        OpenCvSharp.Cv2.MinMaxLoc(d, out _, out double max);
+        return max;
+    }
+
     /// <summary>How much pixels right around the hole differ from the average of their own close neighbours.</summary>
-    static (double Mean, double SharpShare) Roughness(Plane img, Mask hole, Mask source)
+    static (double Mean, double SharpShare, double Median) Roughness(Plane img, Mask hole, Mask source)
     {
         const int r = 3;
         var band = hole.Dilate(8).And(source);
         double sum = 0;
         int n = 0, sharp = 0;
+        var all = new List<double>();
         for (var y = 0; y < img.H; y++)
         for (var x = 0; x < img.W; x++)
         {
@@ -167,10 +201,12 @@ public sealed class BuiltInInpainter : IInpainter
             var i = (y * img.W + x) * 3;
             var d = (Math.Abs(img.V[i] - mr / k) + Math.Abs(img.V[i + 1] - mg / k) + Math.Abs(img.V[i + 2] - mb / k)) / 3;
             sum += d;
+            all.Add(d);
             if (d > 14) sharp++;
             n++;
         }
-        return n == 0 ? (0, 0) : (sum / n, (double)sharp / n);
+        all.Sort();
+        return n == 0 ? (0, 0, 0) : (sum / n, (double)sharp / n, all[n / 2]);
     }
 
     /// <summary>

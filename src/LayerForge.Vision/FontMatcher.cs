@@ -53,7 +53,8 @@ public static class FontMatcher
             // Whatever width the font does not explain must be letter spacing.
             var extra = letters > 1 ? (r.Width - box.Width * size / 100) / (letters - 1) : 0;
             var tracking = extra / size * 1000;
-            if (tracking is < -120 or > 1500) return;
+            var unlikely = tracking is < -120 or > 1500;
+            tracking = Math.Clamp(tracking, -120, 1500);
 
             using var spaced = TextLayout.Line(text, f.Typeface, 100, tracking, out _);
             var sb = spaced.TightBounds;
@@ -61,6 +62,8 @@ public static class FontMatcher
             // Unusual spacing is less likely than a different font of the right width.
             score -= Math.Max(0, Math.Abs(tracking) - 30) / 1000 * 0.12;
             if (letters == 1) score -= Math.Abs(Math.Log(box.Width / box.Height / (r.Width / r.Height))) * 0.5;
+
+            if (unlikely) score *= 0.5; // only better than having no font at all
 
             var scale = size / 100;
             var baseline = new SKPoint((float)(r.Left - sb.Left * scale), (float)(r.Top - sb.Top * scale));

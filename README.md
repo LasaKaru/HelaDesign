@@ -73,6 +73,6 @@ These parts were built from documentation and automated tests, and still need a 
 
 - The PSD in Photoshop itself. An independent reader (psd-tools) opens it, finds the text layers and gets the same picture.
 - AI export, which needs an installed Illustrator.
-- SAM 3 and Qwen-Image-Layered. The other four models were tried with their real weights on a few photos, on a processor only, not on a graphics card.
+- SAM 3 and Qwen-Image-Layered. The standard models were tried with their real weights on photos and real greeting cards, on a processor only, not on a graphics card.
 - The app in daily use on Windows. On every push, GitHub runs all .NET tests on Windows, packages the app and opens a project with it. Clicking through the editor was only done in Wine, a Windows compatibility layer.
-- Real designs with text. The automated tests draw their own pictures.
+- More designs. Seven real greeting cards and pictures were taken apart and checked by eye; the automated tests redraw their difficulties. Very ornate lettering, glass and smoke stay hard.

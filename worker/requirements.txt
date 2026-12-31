@@ -9,8 +9,4 @@ transformers>=5.0
 accelerate>=1.2
 diffusers>=0.37
 onnxruntime>=1.20
-# BiRefNet
 torchvision
-timm
-kornia
-einops

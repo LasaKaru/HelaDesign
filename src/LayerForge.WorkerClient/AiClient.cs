@@ -126,6 +126,14 @@ public sealed class AiClient : IAiEngine, IDisposable
         })];
     }
 
+    public async Task<List<FoundObject>> SegmentAllAsync(RgbaImage image, Mask skip, CancellationToken ct = default)
+    {
+        using var form = Form(image);
+        form.Add(Png(skip.Hard().ToPng()), "skip", "skip.png");
+        var found = await SendAsync(HttpMethod.Post, "segment/all", form, r => r.Content.ReadFromJsonAsync<FoundInfo>(Json, ct), ct);
+        return [.. found!.Objects.Select(o => new FoundObject("", Sized(Mask.FromPng(o.Mask), image), o.Score))];
+    }
+
     public async Task<Mask> SegmentClickAsync(RgbaImage image, Selection s, CancellationToken ct = default)
     {
         var json = JsonSerializer.Serialize(new

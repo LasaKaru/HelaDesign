@@ -4,7 +4,7 @@
         <TextBlock x:Name="Intro" TextWrapping="Wrap" FontSize="13.5" />
         <ItemsControl x:Name="Features" Margin="0,12,0,0" />
         <StackPanel x:Name="DownloadPart" Margin="0,14,0,0">
-            <CheckBox x:Name="Standard" IsChecked="True" Content="Standard models: find objects by words, finer edges, better repair (about 2 GB)" />
+            <CheckBox x:Name="Standard" IsChecked="True" Content="Standard models: find objects, exact cut lines, better repair (about 2.3 GB)" />
             <CheckBox x:Name="Qwen" Content="Pro mode: Qwen-Image-Layered (about 58 GB, for graphics cards with 24 GB)" />
             <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,8,0,0"
                        Text="The models come from Hugging Face and stay on this PC. Your pictures never leave it. The licence of each model is listed in docs/MODELS.md." />

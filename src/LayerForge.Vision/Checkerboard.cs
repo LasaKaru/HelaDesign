@@ -7,7 +7,18 @@ namespace LayerForge.Vision;
 /// </summary>
 public static class Checkerboard
 {
-    public sealed record Pattern(int Size, int OffsetX, int OffsetY, byte Light, byte Dark, double Match);
+    /// <summary>Square size and offset in pixels. Resized pictures have sizes such as 8.35, so these are not whole numbers.</summary>
+    public sealed record Pattern(double SizeX, double SizeY, double OffsetX, double OffsetY, byte Light, byte Dark, double Match)
+    {
+        public double Size => (SizeX + SizeY) / 2;
+
+        public bool IsLight(int x, int y) =>
+            ((long)Math.Floor((x + 0.5 - OffsetX) / SizeX) + (long)Math.Floor((y + 0.5 - OffsetY) / SizeY)) % 2 == 0;
+
+        /// <summary>Distance to the nearest border between two squares.</summary>
+        public double ToSeam(int x, int y) => Math.Min(Edge((x + 0.5 - OffsetX) / SizeX) * SizeX, Edge((y + 0.5 - OffsetY) / SizeY) * SizeY);
+        static double Edge(double v) => Math.Abs(v - Math.Round(v));
+    }
 
     const int Tolerance = 14;
 
@@ -15,12 +26,11 @@ public static class Checkerboard
     {
         // The pattern is light and colourless, so only such pixels near the border count.
         var ring = Math.Clamp(Math.Min(img.Width, img.Height) / 12, 8, 40);
+        if (Math.Min(img.Width, img.Height) < ring * 3) return null;
         var histogram = new int[256];
         var total = 0;
-        for (var y = 0; y < img.Height; y++)
-        for (var x = 0; x < img.Width; x++)
+        foreach (var (x, y) in Ring(img, ring))
         {
-            if (x >= ring && y >= ring && x < img.Width - ring && y < img.Height - ring) continue;
             total++;
             if (Grey(img, x, y) is { } g and >= 120) histogram[g]++;
         }
@@ -30,14 +40,73 @@ public static class Checkerboard
         if (light - dark is < 8 or > 110) return null;
         if (Near(histogram, light) < total * 0.15 || Near(histogram, dark) < total * 0.15) return null;
 
-        Pattern? best = null;
-        for (var size = 4; size <= 64; size++)
+        // Light is +1, dark is -1. On a checkerboard every pixel is its column's sign times its row's sign, so signs
+        // for all columns and rows that explain the border are the pattern, whatever its size.
+        var middle = (light + dark) / 2.0;
+        double Sign(int x, int y) => Grey(img, x, y) is { } g && g > dark - 40 ? (g > middle ? 1 : -1) : 0;
+        var columns = new double[img.Width];
+        var rows = new double[img.Height];
+        for (var x = 0; x < img.Width; x++) columns[x] = Sign(x, 1);
+        for (var round = 0; round < 4; round++)
         {
-            var (ox, oy, match) = Align(img, ring, size, (light + dark) / 2);
-            // A small lead is required, because twice or three times the real size also matches a little.
-            if (match > (best?.Match ?? 0.80) + 0.01) best = new Pattern(size, ox, oy, (byte)light, (byte)dark, match);
+            Array.Clear(rows);
+            // The first round only trusts the top edge, because the first guess comes from there.
+            foreach (var (x, y) in Ring(img, ring)) rows[y] += Math.Sign(columns[x]) * Sign(x, y);
+            Array.Clear(columns);
+            foreach (var (x, y) in Ring(img, ring)) columns[x] += Math.Sign(rows[y]) * Sign(x, y);
         }
-        return best;
+        if (Period(columns) is not var (sizeX, offsetX) || Period(rows) is not var (sizeY, offsetY)) return null;
+        if (Math.Abs(sizeX - sizeY) > Math.Max(sizeX, sizeY) * 0.15) return null;
+
+        var p = new Pattern(sizeX, sizeY, offsetX, offsetY, (byte)light, (byte)dark, 0);
+        double agree = 0;
+        foreach (var (x, y) in Ring(img, ring)) agree += Sign(x, y) * (p.IsLight(x, y) ? 1 : -1);
+        if (agree < 0) p = p with { OffsetX = offsetX + sizeX };
+        var match = (1 + Math.Abs(agree) / total) / 2;
+        return match > 0.81 ? p with { Match = match } : null;
+    }
+
+    static IEnumerable<(int X, int Y)> Ring(RgbaImage img, int ring)
+    {
+        for (var y = 0; y < img.Height; y++)
+        for (var x = 0; x < img.Width; x++)
+        {
+            if (x == ring && y >= ring && y < img.Height - ring) x = img.Width - ring;
+            yield return (x, y);
+        }
+    }
+
+    /// <summary>Size and offset of evenly spaced sign changes, or null if they are not even.</summary>
+    static (double Size, double Offset)? Period(double[] v)
+    {
+        var edges = new List<double>();
+        for (var i = 1; i < v.Length; i++)
+            if (v[i] * v[i - 1] < 0) edges.Add(i);
+            else if (v[i] == 0 && i + 1 < v.Length && v[i - 1] * v[i + 1] < 0) edges.Add(i + 0.5);
+        if (edges.Count < 4) return null;
+        var gaps = edges.Zip(edges.Skip(1), (a, b) => b - a).Order().ToList();
+        var size = gaps[gaps.Count / 2];
+        if (size is < 3.5 or > 64) return null;
+        if (gaps.Count(g => Math.Abs(g - size) <= Math.Max(1.5, size * 0.2)) < gaps.Count * 0.7) return null;
+
+        // Count the squares along the way and fit a straight line. This turns whole pixel steps into the exact size.
+        double offset = edges[0];
+        for (var round = 0; round < 3; round++)
+        {
+            var points = new List<(double K, double E)>();
+            double k = 0;
+            for (var i = 0; i < edges.Count; i++)
+            {
+                if (i > 0) k += Math.Max(1, Math.Round((edges[i] - edges[i - 1]) / size));
+                points.Add((k, edges[i]));
+            }
+            if (round > 0) points = [.. points.Where(p => Math.Abs(offset + p.K * size - p.E) < 1.6)];
+            if (points.Count < 4) return null;
+            double mk = points.Average(p => p.K), me = points.Average(p => p.E);
+            size = points.Sum(p => (p.K - mk) * (p.E - me)) / points.Sum(p => (p.K - mk) * (p.K - mk));
+            offset = me - size * mk;
+        }
+        return (size, offset);
     }
 
     static int? Grey(RgbaImage img, int x, int y)
@@ -57,43 +126,6 @@ public static class Checkerboard
         return sum;
     }
 
-    /// <summary>Best phase for one square size: the share of border pixels whose shade fits the pattern.</summary>
-    static (int X, int Y, double Match) Align(RgbaImage img, int ring, int size, int middle)
-    {
-        // Rows and columns are independent in a checkerboard, so summing by position modulo 2 x size is enough.
-        var period = size * 2;
-        var sum = new int[period, period];
-        var n = 0;
-        for (var y = 0; y < img.Height; y++)
-        for (var x = 0; x < img.Width; x++)
-        {
-            if (x >= ring && y >= ring && x < img.Width - ring && y < img.Height - ring) { x = img.Width - ring - 1; continue; }
-            n++;
-            if (Grey(img, x, y) is { } g) sum[y % period, x % period] += g > middle ? 1 : -1;
-        }
-        var best = (0, 0, 0.0);
-        var step = Math.Max(1, size / 8);
-        for (var oy = 0; oy < size; oy += step)
-        for (var ox = 0; ox < period; ox += step) Try(ox, oy);
-        var (bx, by, _) = best;
-        for (var oy = by - step; oy <= by + step; oy++)
-        for (var ox = bx - step; ox <= bx + step; ox++) Try((ox + period) % period, (oy + period) % period);
-        return best;
-
-        void Try(int ox, int oy)
-        {
-            var score = 0;
-            for (var y = 0; y < period; y++)
-            for (var x = 0; x < period; x++)
-                score += IsLight(x, y, size, ox, oy) ? sum[y, x] : -sum[y, x];
-            var match = (1 + (double)score / n) / 2;
-            if (match > best.Item3) best = (ox, oy, match);
-        }
-    }
-
-    static bool IsLight(int x, int y, int size, int ox, int oy) =>
-        ((x + size * 2 - ox) / size + (y + size * 2 - oy) / size) % 2 == 0;
-
     /// <summary>Makes the checkerboard transparent, including parts seen through closed shapes.</summary>
     public static RgbaImage Remove(RgbaImage img, Pattern p)
     {
@@ -102,18 +134,18 @@ public static class Checkerboard
         for (var y = 0; y < img.Height; y++)
         for (var x = 0; x < img.Width; x++)
         {
-            var shade = IsLight(x, y, p.Size, p.OffsetX, p.OffsetY) ? p.Light : p.Dark;
+            var shade = p.IsLight(x, y) ? p.Light : p.Dark;
             var o = img.Offset(x, y);
             expected.Data[o] = expected.Data[o + 1] = expected.Data[o + 2] = shade;
             // The seams between squares are blurred in a JPG: any shade between the two is fine there.
             var g = Grey(img, x, y);
-            var seam = Seam(x - p.OffsetX, p.Size) || Seam(y - p.OffsetY, p.Size);
+            var seam = p.ToSeam(x, y) < 1.7;
             if (g is { } v && (Math.Abs(v - shade) <= Tolerance || (seam && v >= p.Dark - Tolerance && v <= p.Light + Tolerance)))
                 fits[x, y] = 255;
         }
 
-        // Only large connected areas are pattern. A white highlight on a balloon also fits a few squares by chance.
-        var minArea = p.Size * p.Size * 3;
+        // Only areas with both shades are pattern. A white highlight on a balloon also fits a light square by chance.
+        var minArea = Math.Max(16, (int)p.Size * (int)p.Size);
         var pattern = new Mask(img.Width, img.Height);
         foreach (var c in fits.Components(minArea))
         {
@@ -139,13 +171,7 @@ public static class Checkerboard
             pattern = pattern.Or(next);
         }
         var solid = new Mask(img.Width, img.Height);
-        foreach (var part in pattern.Close(1).Invert().Components(Math.Max(20, p.Size * p.Size / 4))) solid = solid.Or(part);
+        foreach (var part in pattern.Close(1).Invert().Components(Math.Max(20, (int)(p.Size * p.Size / 4)))) solid = solid.Or(part);
         return EdgeRefiner.CutOut(img, EdgeRefiner.Soften(img, solid, 2, expected), expected);
-    }
-
-    static bool Seam(int v, int size)
-    {
-        var m = ((v % size) + size) % size;
-        return m <= 1 || m >= size - 2;
     }
 }

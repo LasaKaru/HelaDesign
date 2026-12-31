@@ -35,13 +35,7 @@ public sealed class TextDetector : IDisposable
     {
         lock (_gate) // the OCR engine is not thread safe
         {
-            if (!_ready)
-            {
-                _ocr.InitModels(
-                    Model("ch_PP-OCRv5_mobile_det.onnx"), Model("ch_PP-LCNet_x0_25_textline_ori_cls_mobile.onnx"),
-                    Model("latin_PP-OCRv5_rec_mobile_infer.onnx"), Model("ppocrv5_latin_dict.txt"), 0);
-                _ready = true;
-            }
+            Prepare();
             // Light text on a transparent picture would vanish on white, so transparent areas become mid grey.
             using var normal = image.ToOpaqueBitmap(new SKColor(128, 128, 128));
             var found = Read(normal, 1, ct);
@@ -53,6 +47,63 @@ public sealed class TextDetector : IDisposable
             return Merge(found);
         }
     }
+
+    void Prepare()
+    {
+        if (_ready) return;
+        _ocr.InitModels(
+            Model("ch_PP-OCRv5_mobile_det.onnx"), Model("ch_PP-LCNet_x0_25_textline_ori_cls_mobile.onnx"),
+            Model("latin_PP-OCRv5_rec_mobile_infer.onnx"), Model("ppocrv5_latin_dict.txt"), 0);
+        _ready = true;
+    }
+
+    /// <summary>Reads lettering on its own, black on white. This shows whether the right pixels were cut out.</summary>
+    public (string Text, double Confidence) ReadInk(Mask ink, double angle = 0, CancellationToken ct = default)
+    {
+        if (ink.Bounds(60) is not { } b) return ("", 0);
+        const int letters = 64, border = 40;
+        var scale = Math.Clamp((float)letters / b.Height, 0.25f, 5f);
+        if (b.Width * scale > MaxSide - 2 * border) scale = (float)(MaxSide - 2 * border) / b.Width;
+        using var bmp = new SKBitmap(new SKImageInfo((int)(b.Width * scale) + 2 * border, (int)(b.Height * scale) + 2 * border, SKColorType.Rgba8888, SKAlphaType.Opaque));
+        using (var canvas = new SKCanvas(bmp))
+        {
+            canvas.Clear(SKColors.White);
+            var img = new RgbaImage(b.Width, b.Height);
+            for (var y = 0; y < b.Height; y++)
+            for (var x = 0; x < b.Width; x++) img.Data[img.Offset(x, y) + 3] = ink[b.Left + x, b.Top + y];
+            using var i = img.ToSKImage();
+            canvas.RotateDegrees((float)-angle, bmp.Width / 2f, bmp.Height / 2f);
+            canvas.DrawImage(i, new SKRect(border, border, border + b.Width * scale, border + b.Height * scale), new SKSamplingOptions(SKCubicResampler.CatmullRom));
+        }
+        lock (_gate)
+        {
+            Prepare();
+            var parts = Read(bmp, 1, ct).OrderBy(l => l.Box.Left).ToList();
+            return parts.Count == 0 ? ("", 0) : (string.Join(" ", parts.Select(l => l.Text)), parts.Average(l => l.Confidence));
+        }
+    }
+
+    /// <summary>How alike two readings are, from 0 to 1, without regard to case, spaces and punctuation.</summary>
+    public static double Alike(string a, string b)
+    {
+        a = Plain(a);
+        b = Plain(b);
+        if (a.Length == 0 || b.Length == 0) return 0;
+        var row = Enumerable.Range(0, b.Length + 1).ToArray();
+        for (var i = 1; i <= a.Length; i++)
+        {
+            var corner = row[0];
+            row[0] = i;
+            for (var k = 1; k <= b.Length; k++)
+            {
+                var next = Math.Min(Math.Min(row[k], row[k - 1]) + 1, corner + (a[i - 1] == b[k - 1] ? 0 : 1));
+                (corner, row[k]) = (row[k], next);
+            }
+        }
+        return 1 - (double)row[^1] / Math.Max(a.Length, b.Length);
+    }
+
+    static string Plain(string s) => new([.. s.ToLowerInvariant().Where(char.IsLetterOrDigit)]);
 
     static string Model(string file) => Path.Combine(AppContext.BaseDirectory, "models", "v5", file);
 
@@ -73,7 +124,9 @@ public sealed class TextDetector : IDisposable
         foreach (var l in lines.Where(l => l.Confidence >= 0.5).OrderByDescending(l => l.Confidence * Math.Sqrt(Math.Min(l.Text.Length, 20))))
         {
             var a = l.Box;
-            if (kept.All(k => Overlap(a, k.Box) < 0.4)) kept.Add(l);
+            // Script lettering reaches far above and below its line, so its box may cover smaller text without being the same.
+            // Slanted lines overlap as well: two sure, entirely different words are two lines.
+            if (kept.All(k => Overlap(a, k.Box) < (Math.Min(l.Confidence, k.Confidence) > 0.85 && Alike(l.Text, k.Text) < 0.3 ? 0.7 : 0.4) || Math.Max(a.Height, k.Box.Height) > 2.2 * Math.Min(a.Height, k.Box.Height))) kept.Add(l);
         }
         return [.. kept.OrderBy(l => l.Box.Top).ThenBy(l => l.Box.Left)];
     }
@@ -102,6 +155,24 @@ public static class Watermarks
     {
         var t = new string([.. text.ToLowerInvariant().Where(char.IsLetterOrDigit)]);
         return Names.FirstOrDefault(n => t.Contains(n) || (t.Length >= n.Length - 1 && n.Length >= 8 && Closest(t, n) <= 1));
+    }
+
+    /// <summary>
+    /// Such marks are printed faintly across the picture, so often only a piece can be read ("rtime." for dreamstime).
+    /// A piece alone proves nothing; the caller checks that the lettering is faint as well.
+    /// </summary>
+    public static string? MatchPiece(string text)
+    {
+        var t = new string([.. text.ToLowerInvariant().Where(char.IsLetterOrDigit)]);
+        for (var n = t.Length; n >= 4; n--)
+        for (var i = 0; i + n <= t.Length; i++)
+        {
+            // All but one letter of the reading must fit.
+            if (n < t.Length - 1) return null;
+            var piece = t.Substring(i, n);
+            if (Names.FirstOrDefault(x => x.Contains(piece)) is { } name) return name;
+        }
+        return null;
     }
 
     /// <summary>Smallest number of changed letters over all positions, so one misread letter still matches.</summary>
