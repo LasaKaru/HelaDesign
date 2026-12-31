@@ -4,7 +4,7 @@
   "private": true,
   "description": "Packs a prepared LayerForge scene into a layered PSD with real text layers.",
   "scripts": {
-    "build": "esbuild src/write-psd.mjs --bundle --platform=node --target=node20 --outfile=dist/write-psd.cjs",
+    "build": "esbuild src/write-psd.mjs --bundle --platform=node --target=node20 --log-override:empty-import-meta=silent --outfile=dist/write-psd.cjs",
     "test": "node --test"
   },
   "dependencies": {
