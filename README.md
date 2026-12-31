@@ -74,5 +74,5 @@ These parts were built from documentation and automated tests, and still need a 
 - The PSD in Photoshop itself. An independent reader (psd-tools) opens it, finds the text layers and gets the same picture.
 - AI export, which needs an installed Illustrator.
 - The AI models with their real weights. The worker was tested with small, untrained models.
-- The app on real Windows. It was tested in Wine, a Windows compatibility layer.
+- The app in daily use on Windows. On every push, GitHub runs all .NET tests on Windows, packages the app and opens a project with it. Clicking through the editor was only done in Wine, a Windows compatibility layer.
 - Real designs. The test pictures are drawn by the tests.
