@@ -31,23 +31,75 @@ public static class VectorTracer
             .Where(p => p.Area >= options.MinArea).OrderByDescending(p => p.Area).ToList();
 
         var shapes = new List<Shape>();
+        var mix = Mixtures(image, label, palette);
+        var alpha = image.AlphaMask();
         var above = new Mask(image.Width, image.Height);
-        foreach (var (k, _) in order) above = above.Or(Of(label, k, image));
+        foreach (var (k, _) in order) above = above.Or(Of(label, k, image, mix).Hard());
         foreach (var (k, area) in order)
         {
-            var own = Of(label, k, image);
-            above = above.Without(own);
+            var own = Of(label, k, image, mix);
+            above = above.Without(own.Hard());
             // Each shape reaches one pixel under the shapes above it. Otherwise thin gaps show between colours.
-            var d = PathData(own.Or(own.Dilate(1).And(above)), offsetX, offsetY, options);
+            var d = PathData(own.Or(own.Dilate(1).And(above.Dilate(1)).And(alpha)), offsetX, offsetY, options);
             if (d.Length > 0) shapes.Add(new Shape($"#{palette[k].Item0:X2}{palette[k].Item1:X2}{palette[k].Item2:X2}", d, area));
         }
         return shapes;
     }
 
-    static Mask Of(int[] label, int k, RgbaImage img)
+    /// <summary>
+    /// For every pixel the second colour that is mixed into it, and how much. Together with the picture's own
+    /// transparency this says where between two pixels an edge runs; whole pixels alone would give a staircase on
+    /// slanted edges.
+    /// </summary>
+    static (int[] Other, double[] Part) Mixtures(RgbaImage img, int[] label, Vec3b[] palette)
+    {
+        var other = new int[label.Length];
+        var part = new double[label.Length];
+        Array.Fill(other, -1);
+        for (var y = 0; y < img.Height; y++)
+        for (var x = 0; x < img.Width; x++)
+        {
+            var i = y * img.Width + x;
+            var a = label[i];
+            if (a < 0) continue;
+            var nearest = double.MaxValue;
+            for (var ny = Math.Max(0, y - 1); ny <= Math.Min(img.Height - 1, y + 1); ny++)
+            for (var nx = Math.Max(0, x - 1); nx <= Math.Min(img.Width - 1, x + 1); nx++)
+            {
+                var b = label[ny * img.Width + nx];
+                if (b < 0 || b == a || b == other[i]) continue;
+                // The point between the two colours that is closest to this pixel's colour.
+                double along = 0, length = 0, gap = 0;
+                for (var c = 0; c < 3; c++)
+                {
+                    double d = palette[b][c] - palette[a][c];
+                    along += (img.Data[i * 4 + c] - palette[a][c]) * d;
+                    length += d * d;
+                }
+                var t = Math.Clamp(along / length, 0, 0.5); // the label says that the first colour is the larger part
+                for (var c = 0; c < 3; c++)
+                    gap += Math.Pow(img.Data[i * 4 + c] - palette[a][c] - t * (palette[b][c] - palette[a][c]), 2);
+                if (gap < nearest) (nearest, other[i], part[i]) = (gap, b, t);
+            }
+        }
+        return (other, part);
+    }
+
+    /// <summary>The area of one colour, with soft edges.</summary>
+    static Mask Of(int[] label, int k, RgbaImage img, (int[] Other, double[] Part) mix)
     {
         var m = new Mask(img.Width, img.Height);
-        for (var i = 0; i < label.Length; i++) if (label[i] == k) m.Data[i] = 255;
+        for (var y = 0; y < img.Height; y++)
+        for (var x = 0; x < img.Width; x++)
+        {
+            var i = y * img.Width + x;
+            var alpha = img.Data[i * 4 + 3];
+            if (label[i] == k) m.Data[i] = (byte)(alpha * (1 - mix.Part[i]));
+            else if (mix.Other[i] == k) m.Data[i] = (byte)(alpha * mix.Part[i]);
+            else if (label[i] < 0 && alpha > 0 &&
+                ((x > 0 && label[i - 1] == k) || (x < img.Width - 1 && label[i + 1] == k) ||
+                 (y > 0 && label[i - img.Width] == k) || (y < img.Height - 1 && label[i + img.Width] == k))) m.Data[i] = alpha;
+        }
         return m;
     }
 
@@ -136,8 +188,12 @@ public static class VectorTracer
         Cv2.CopyMakeBorder(m, padded, 2, 2, 2, 2, BorderTypes.Constant, Scalar.All(0));
         using var big = new Mat();
         Cv2.Resize(padded, big, new Size(), Zoom, Zoom, InterpolationFlags.Cubic);
-        Cv2.GaussianBlur(big, big, new Size(0, 0), Zoom * 0.45);
+        Cv2.GaussianBlur(big, big, new Size(0, 0), Zoom * 0.6);
         Cv2.Threshold(big, big, 127, 255, ThresholdTypes.Binary);
+        // Contours run through the centres of the border pixels, half a pixel inside the edge. One more pixel to the left
+        // and top, together with the half pixel shift below, puts them on the edge itself.
+        using var two = Mat.Ones(2, 2, MatType.CV_8UC1).ToMat();
+        Cv2.Dilate(big, big, two, new Point(0, 0));
         Cv2.FindContours(big, out var contours, out _, RetrievalModes.CComp, ContourApproximationModes.ApproxNone);
 
         var sb = new StringBuilder();
@@ -145,7 +201,7 @@ public static class VectorTracer
         {
             if (c.Length < 8 || Math.Abs(Cv2.ContourArea(c)) < o.MinArea * Zoom * Zoom) continue;
             var pts = Cv2.ApproxPolyDP(c, o.Smoothness * Zoom * 0.5, true)
-                .Select(p => (X: (p.X + 0.5) / Zoom - 2 + ox, Y: (p.Y + 0.5) / Zoom - 2 + oy)).ToArray();
+                .Select(p => (X: (p.X + 1.0) / Zoom - 2 + ox, Y: (p.Y + 1.0) / Zoom - 2 + oy)).ToArray();
             if (pts.Length >= 3) Curve(sb, pts);
         }
         return sb.ToString();

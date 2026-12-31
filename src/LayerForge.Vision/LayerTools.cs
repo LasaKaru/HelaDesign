@@ -17,6 +17,17 @@ public sealed class LayerTools(AssetStore assets, IAiEngine? ai = null)
     /// <summary>The topmost visible, unlocked layer of any kind at a point.</summary>
     public Node? LayerAt(Scene s, SKPoint p) => TopDown(s.Layers).FirstOrDefault(n => Hits(n, p));
 
+    /// <summary>
+    /// The picture layer a brush stroke is meant for: the object it starts on, else the topmost layer with something
+    /// under the brush. Small things like confetti are hard to hit with the first point.
+    /// </summary>
+    public Node? PictureUnder(Scene s, SKPoint start, Mask brush)
+    {
+        var at = PictureAt(s, start);
+        if (at is not null && at.Role != NodeRole.Background) return at;
+        return TopDown(s.Layers).FirstOrDefault(n => n.Type == NodeType.Raster && !OnCanvas(s, n).AlphaMask().And(brush).Hard(20).IsEmpty) ?? at;
+    }
+
     static IEnumerable<Node> TopDown(List<Node> list) => Enumerable.Reverse(list).Where(n => n is { Visible: true, Locked: false })
         .SelectMany(n => n.IsGroup ? TopDown(n.Children ?? []) : [n]);
 
@@ -284,7 +295,15 @@ public sealed class LayerTools(AssetStore assets, IAiEngine? ai = null)
         var solid = view.AlphaMask();
         var hole = brush.Hard(20).And(solid.Hard(0));
         if (hole.IsEmpty) return s;
-        var repaired = await new Repairer(ai).FillAsync(view, hole, solid.Hard(200).Without(hole), ct);
+        // A loose bit that is brushed over completely has no surroundings on its own layer. It just goes.
+        var loose = new Mask(s.Width, s.Height);
+        foreach (var part in solid.Hard(0).Components())
+            if (part.Without(hole).IsEmpty) loose = loose.Or(part);
+        hole = hole.Without(loose);
+        var repaired = hole.IsEmpty ? view : await new Repairer(ai).FillAsync(view, hole, solid.Hard(200).Without(hole).Without(loose), ct);
+        if (loose.IsEmpty) return Replace(s, n, repaired);
+        if (ReferenceEquals(repaired, view)) repaired = view.Clone();
+        for (var i = 0; i < loose.Data.Length; i++) if (loose.Data[i] != 0) repaired.Data[i * 4 + 3] = 0;
         return Replace(s, n, repaired);
     }
 

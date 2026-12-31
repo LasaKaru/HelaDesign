@@ -1,0 +1,61 @@
+name: CI
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: scripts/setup.ps1
+      - run: dotnet test LayerForge.sln
+      - run: scripts/publish.ps1
+      - run: scripts/smoke-test.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smoke-test
+          path: artifacts/smoke
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LayerForge-win-x64
+          path: artifacts/LayerForge-win-x64.zip
+
+  linux:
+    # Everything but the window itself also runs on Linux, which keeps it independent of Windows details.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: sudo apt-get update && sudo apt-get install -y fonts-dejavu
+      - run: npm ci && npm run build && npm test
+        working-directory: psd-writer
+      - run: dotnet test LayerForge.sln
+      - name: AI worker (without models)
+        run: |
+          pip install fastapi httpx python-multipart pillow numpy pytest uvicorn
+          python -m pytest worker/tests -q

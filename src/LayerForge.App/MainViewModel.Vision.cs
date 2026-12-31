@@ -171,22 +171,23 @@ public sealed partial class MainViewModel
 
     // ---- Brushes ----
 
-    /// <summary>The picture layer a brush stroke starting here would change.</summary>
-    Node? BrushTarget(SKPoint at) => Selected is [{ Type: NodeType.Raster, Locked: false, Visible: true } n] ? n : Tools.PictureAt(Session!.Scene, at);
-
+    /// <summary>A stroke changes the selected picture layer, or else the one under the brush.</summary>
     public Task BrushAsync(IReadOnlyList<SKPoint> stroke)
     {
-        if (Selected is [{ Type: not NodeType.Raster }] or [{ Locked: true }] || BrushTarget(stroke[0]) is not { } target)
+        var mask = Mask.FromStroke(Session!.Scene.Width, Session.Scene.Height, stroke, (float)BrushSize);
+        var target = Selected is [{ Type: NodeType.Raster, Locked: false, Visible: true } n] ? n
+            : Selected is [{ Type: not NodeType.Raster }] or [{ Locked: true }] ? null
+            : Tools.PictureUnder(Session.Scene, stroke[0], mask);
+        if (target is null)
         {
             Status = "The brushes work on unlocked picture layers. Select one in the Layers panel.";
             return Task.CompletedTask;
         }
-        var (scene, repair) = (Session!.Scene, Tool == Tool.Repair);
+        var (scene, repair) = (Session.Scene, Tool == Tool.Repair);
         return RunAsync(repair ? "Repairing" : "Erasing", "The brush stroke could not be applied", async ct =>
         {
             var next = await Task.Run(async () =>
             {
-                var mask = Mask.FromStroke(scene.Width, scene.Height, stroke, (float)BrushSize);
                 return repair ? await Tools.RepairAsync(scene, target.Id, mask, ct) : Tools.Erase(scene, target.Id, mask);
             }, ct);
             Session.Apply(repair ? "Repair" : "Erase", next);

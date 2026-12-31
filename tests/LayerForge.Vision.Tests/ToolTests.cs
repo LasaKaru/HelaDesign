@@ -88,6 +88,58 @@ public class ToolTests
         Assert.True(tools.IsWholeLayer(p.Scene, layer, new Mask(300, 200).Invert()));
     }
 
+    [Theory]
+    [InlineData(false)] // the outline against nothing
+    [InlineData(true)] // the edge between two colours
+    public void Traced_slanted_edges_are_straight(bool ribbon)
+    {
+        var art = Samples.Draw(200, 200, c =>
+        {
+            using var paint = Samples.Fill(0xFFF4EEE2);
+            using var green = Samples.Fill(0xFF2E7D4F);
+            c.RotateDegrees(29, 100, 100);
+            c.DrawRect(45, 45, 110, 110, paint);
+            if (ribbon) c.DrawRect(88, 45, 24, 110, green);
+        });
+        var (p, tools) = Open(art);
+        using var _ = p;
+        var traced = SceneRenderer.Render(tools.Trace(p.Scene, "bg").Scene, p.Assets);
+        PipelineTests.Save(ribbon ? "traced_ribbon" : "traced_square", traced);
+        // The mixed pixels along an edge show how far the traced edge is from the real one, in parts of a pixel.
+        double sum = 0;
+        var edge = 0;
+        for (var i = 0; i < art.Data.Length; i += 4)
+        {
+            var (red, alpha) = (art.Data[i], art.Data[i + 3]);
+            if (ribbon ? alpha != 255 || red is 0x2E or 0xF4 : alpha is 0 or 255) continue;
+            sum += ribbon ? Math.Abs(red - traced.Data[i]) / (double)(0xF4 - 0x2E) : Math.Abs(alpha - traced.Data[i + 3]) / 255.0;
+            edge++;
+        }
+        Assert.True(edge > 100 && sum / edge < 0.12, $"edge is off by {sum / edge:0.000} pixels");
+    }
+
+    [Fact]
+    public async Task Repair_without_a_selection_removes_loose_confetti()
+    {
+        var (p, tools) = Open(Samples.Draw(200, 100, c => c.Clear(SKColors.Teal)));
+        using var _ = p;
+        var dots = p.Assets.Add(Samples.Draw(200, 100, c =>
+        {
+            using var paint = Samples.Fill(0xFFFFE08A);
+            c.DrawCircle(60, 50, 4, paint);
+            c.DrawCircle(150, 50, 4, paint);
+        }));
+        var s = SceneOps.Insert(p.Scene, new Node("dots", "Small details", NodeType.Raster) { Image = dots });
+        var brush = Mask.FromStroke(200, 100, [new SKPoint(40, 47), new SKPoint(90, 47)], 24);
+
+        var target = tools.PictureUnder(s, new SKPoint(40, 47), brush)!;
+        Assert.Equal("dots", target.Id);
+        var img = SceneRenderer.Render(await tools.RepairAsync(s, target.Id, brush), p.Assets);
+        Assert.Equal(SKColors.Teal.Red, img.Data[img.Offset(60, 50)]);
+        Assert.Equal(0xFF, img.Data[img.Offset(150, 50)]);
+        Assert.Equal("bg", tools.PictureUnder(s, new SKPoint(20, 10), Mask.FromStroke(200, 100, [new SKPoint(20, 10)], 10))!.Id);
+    }
+
     [Fact]
     public async Task Text_box_on_an_empty_area_adds_new_text()
     {
