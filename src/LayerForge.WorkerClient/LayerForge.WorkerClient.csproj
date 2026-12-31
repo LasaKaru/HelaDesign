@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../LayerForge.Vision/LayerForge.Vision.csproj" />
+  </ItemGroup>
+</Project>
