@@ -223,6 +223,36 @@ public class GroupTests
     }
 }
 
+public class LetteringTests
+{
+    [Fact]
+    public async Task Letters_leave_no_ghost_on_a_ribbon()
+    {
+        // JPG noise around the letters must not stay on the ribbon below them.
+        var img = Samples.Draw(420, 200, c =>
+        {
+            c.Clear(SKColors.White);
+            using var ribbon = Samples.Fill(0xFFE53955);
+            c.DrawRect(50, 70, 320, 60, ribbon);
+            Samples.Text(c, "International", Samples.Bold, 34, 0xFFFFFFFF, 85, 112);
+        }, jpg: true);
+        var letters = new Mask(420, 200);
+        for (var y = 78; y < 122; y++)
+        for (var x = 60; x < 360; x++)
+            letters[x, y] = (byte)Math.Clamp((img.Data[img.Offset(x, y) + 1] - 70) * 255 / 170, 0, 255);
+        var band = Mask.FromRect(420, 200, new SKRectI(50, 70, 370, 130));
+        var split = await LayerBuilder.SplitAsync(img, [new("Ribbon", band), new("Letters", letters)], new Repairer(null));
+        var ribbon = split.Layers[0];
+        for (var y = 76; y < 124; y++)
+        for (var x = 56; x < 364; x++)
+        {
+            var o = ribbon.Image.Offset(x - ribbon.X, y - ribbon.Y);
+            var (r, g, b) = (ribbon.Image.Data[o], ribbon.Image.Data[o + 1], ribbon.Image.Data[o + 2]);
+            Assert.True(Math.Abs(r - 0xE5) + Math.Abs(g - 0x39) + Math.Abs(b - 0x55) < 50, $"ghost at {x},{y}: {r},{g},{b}");
+        }
+    }
+}
+
 public class BareGroundTests
 {
     [Fact]

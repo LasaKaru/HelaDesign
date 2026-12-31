@@ -87,7 +87,7 @@ public static class LayerBuilder
             visible = visible.Or(seams);
             solid = solid.Or(seams);
             var hidden = solid.Or(covered.And(behind)).FillHoles().And(covered);
-            if (!whole) hidden = Enclosed(hidden, solid);
+            if (!whole) hidden = Enclosed(Even(hidden, solid, covered), solid);
             var source = image;
             var alpha = visible;
             if (!hidden.IsEmpty)
@@ -119,7 +119,7 @@ public static class LayerBuilder
             if (changed.Data[i] == 0) continue;
             int x = i % changed.Width, y = i / changed.Width;
             float r = below.Data[i * 4], g = below.Data[i * 4 + 1], b = below.Data[i * 4 + 2];
-            var done = false;
+            bool done = false, through = false;
             for (var k = layers.Count - 1; k >= 0 && !done; k--)
             {
                 var l = layers[k];
@@ -153,7 +153,13 @@ public static class LayerBuilder
                     }
                     (px[o], px[o + 1], px[o + 2]) = (Byte((r - (1 - a) * ur) / a), Byte((g - (1 - a) * ug) / a), Byte((b - (1 - a) * ub) / a));
                 }
-                else (r, g, b) = ((r - a * px[o]) / (1 - a), (g - a * px[o + 1]) / (1 - a), (b - a * px[o + 2]) / (1 - a));
+                else (through, r, g, b) = (true, (r - a * px[o]) / (1 - a), (g - a * px[o + 1]) / (1 - a), (b - a * px[o + 2]) / (1 - a));
+            }
+            if (through && !done)
+            {
+                // Seen through a soft edge, a small error is magnified. A change of hue is such an error.
+                float dr = Byte(r) - background.Data[i * 4], dg = Byte(g) - background.Data[i * 4 + 1], db = Byte(b) - background.Data[i * 4 + 2];
+                if (Math.Max(dr, Math.Max(dg, db)) - Math.Min(dr, Math.Min(dg, db)) > 50) continue;
             }
             if (!done) (background.Data[i * 4], background.Data[i * 4 + 1], background.Data[i * 4 + 2]) = (Byte(r), Byte(g), Byte(b));
         }
@@ -195,6 +201,19 @@ public static class LayerBuilder
         using var filled = new Mat(solid.Height, solid.Width, MatType.CV_8UC1, Scalar.All(0));
         Cv2.Ellipse(filled, e, Scalar.All(255), -1);
         return Mask.FromMat(filled);
+    }
+
+    /// <summary>The sweep over rows and columns gives stripes. This turns them into one smooth shape, or into nothing.</summary>
+    static Mask Even(Mask hidden, Mask solid, Mask covered)
+    {
+        if (hidden.IsEmpty) return hidden;
+        using var m = solid.Hard().Or(hidden).ToMat();
+        using var soft = new Mat();
+        Cv2.GaussianBlur(m, soft, new Size(0, 0), Math.Max(2, Math.Sqrt(hidden.Count()) / 15));
+        var shape = Mask.FromMat(soft).Hard(140);
+        // Small gaps, as between letters, keep every pixel. The blur would round them off.
+        var small = hidden.Without(hidden.Open(4).Dilate(2)).And(solid.Dilate(6));
+        return shape.And(covered).Or(small);
     }
 
     /// <summary>

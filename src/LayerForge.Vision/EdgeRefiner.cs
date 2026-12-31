@@ -185,7 +185,7 @@ public static class EdgeRefiner
             var i = y * w + x;
             if (zone.Data[i] == 0 || front.Data[i] != 0) continue;
             var o = i * 4;
-            if (later.Data[i] != 0 && cut.Data[o + 3] == 0) continue;
+            if (later.Data[i] != 0 && cut.Data[o + 3] is 0 or 255) continue; // solid pixels there are repaired already
             // Judged where it is untouched, because a repair is smoother than the real thing.
             var rough = (ground[i] >= 0 ? ground[i] : Math.Max(texture[i], open[i] < 0 ? 0 : texture[open[i]])) >= Rough;
             if (cut.Data[o + 3] == 255 && (rough || rim.Data[i] == 0)) continue;
@@ -378,6 +378,8 @@ public static class EdgeRefiner
         // ground (a glow would not show there, so the repair is too dark), or looks like the real ground next to it.
         var ground = edge && gap < 5 && now > 0
             || now < 0.4f && off >= 2 && ((gap < 20 || lighter && gap < 60) && need > 0.2f || real < 10 && real < gap);
+        // On another layer the correction would show as the ghost of the letters. There it stays with the edge.
+        if (now > 0.04f && gap >= 5 && !bare) ground = false;
         if (ground && now > 0.04f && gap >= 5 && solid >= 0)
         {
             // Partly the object, partly ground: only the share of the ground goes there, without a tint of the object.
